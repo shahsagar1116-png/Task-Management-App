@@ -1,0 +1,121 @@
+import "server-only";
+import ExcelJS from "exceljs";
+import { EXCEL_COLUMNS, matchHeader, type ClientInput } from "@/lib/clients";
+
+export const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/** The text a person sees in a cell, whatever Excel stored (number, link, formula ...). */
+export function cellText(value: ExcelJS.CellValue): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return Number.isInteger(value) ? value.toFixed(0) : String(value);
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (typeof value === "object") {
+    if ("richText" in value) return value.richText.map((t) => t.text).join("");
+    if ("text" in value && typeof value.text === "string") return value.text; // hyperlink
+    if ("result" in value) return cellText(value.result as ExcelJS.CellValue); // formula
+    if ("error" in value) return "";
+  }
+  return String(value);
+}
+
+export type SheetRow = { rowNumber: number; input: ClientInput };
+export type ReadResult = { rows: SheetRow[]; ignoredHeaders: string[] } | { error: string };
+
+/**
+ * Reads client rows from an .xlsx file. Finds the heading row (the one with a
+ * "Client name" column) in the first sheet that has one, so the template's
+ * instructions sheet or a title row above the headings do no harm.
+ */
+export async function readClientSheet(data: ArrayBuffer): Promise<ReadResult> {
+  const wb = new ExcelJS.Workbook();
+  try {
+    await wb.xlsx.load(data as unknown as Parameters<typeof wb.xlsx.load>[0]);
+  } catch {
+    return {
+      error:
+        "Could not read this file. Please save it as an Excel Workbook (.xlsx) and try again. Old .xls and .csv files are not supported.",
+    };
+  }
+
+  for (const ws of wb.worksheets) {
+    for (let h = 1; h <= Math.min(10, ws.rowCount); h++) {
+      const columns = new Map<number, keyof ClientInput>();
+      const ignoredHeaders: string[] = [];
+      ws.getRow(h).eachCell((cell, col) => {
+        const text = cellText(cell.value).trim();
+        const key = matchHeader(text);
+        if (key && ![...columns.values()].includes(key)) columns.set(col, key);
+        else if (text) ignoredHeaders.push(text);
+      });
+      if (![...columns.values()].includes("name")) continue;
+
+      const rows: SheetRow[] = [];
+      for (let r = h + 1; r <= ws.rowCount; r++) {
+        const row = ws.getRow(r);
+        const input: ClientInput = {};
+        let any = false;
+        for (const [col, key] of columns) {
+          const text = cellText(row.getCell(col).value).trim();
+          if (text) {
+            input[key] = text;
+            any = true;
+          }
+        }
+        if (any) rows.push({ rowNumber: r, input });
+      }
+      return { rows, ignoredHeaders };
+    }
+  }
+  return {
+    error: 'Could not find the heading row. The sheet needs a column headed "Client name". Download the template to see the layout.',
+  };
+}
+
+/** Builds the client workbook used for both the blank template and the export. */
+export async function clientWorkbook(rows: ClientInput[], opts: { template: boolean }): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "Task Management App";
+  const ws = wb.addWorksheet("Clients", { views: [{ state: "frozen", ySplit: 1 }] });
+  ws.columns = EXCEL_COLUMNS.map((c) => ({
+    header: c.key === "name" && opts.template ? `${c.header}*` : c.header,
+    key: c.key,
+    width: c.width,
+    // Text format, so Excel keeps leading zeros and long numbers as typed.
+    style: { numFmt: "@" },
+  }));
+  const header = ws.getRow(1);
+  header.font = { bold: true };
+  header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2E8F0" } };
+
+  for (const r of rows) ws.addRow(r);
+
+  const typeCol = EXCEL_COLUMNS.findIndex((c) => c.key === "type") + 1;
+  const activeCol = EXCEL_COLUMNS.findIndex((c) => c.key === "active") + 1;
+  const lastRow = Math.max(rows.length + 1, 1000);
+  for (let r = 2; r <= lastRow; r++) {
+    ws.getCell(r, typeCol).dataValidation = {
+      type: "list",
+      allowBlank: true,
+      formulae: ['"Individual,HUF,Firm,LLP,Company,Trust"'],
+    };
+    ws.getCell(r, activeCol).dataValidation = { type: "list", allowBlank: true, formulae: ['"Yes,No"'] };
+  }
+
+  if (opts.template) {
+    const help = wb.addWorksheet("How to fill");
+    help.columns = [
+      { header: "Column", key: "header", width: 20 },
+      { header: "What to enter", key: "note", width: 90 },
+    ];
+    help.getRow(1).font = { bold: true };
+    for (const c of EXCEL_COLUMNS) help.addRow({ header: c.header, note: c.note });
+    help.addRow({});
+    help.addRow({ header: "Tips", note: "Fill one client per row on the Clients sheet, starting on row 2. Keep the headings in row 1." });
+    help.addRow({ header: "Example", note: "C0001 | Shah Traders | Firm | AAAFS1234K | 24AAAFS1234K1ZH | ... | 9825012345 | ... | Vidhi | ... | Yes" });
+    help.addRow({ header: "", note: "Clients whose client code is already in the app are skipped, so a file can be imported again safely." });
+  }
+
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}

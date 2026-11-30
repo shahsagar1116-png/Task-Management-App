@@ -8,6 +8,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const links = [
     { href: "/dashboard", label: "Dashboard", show: true },
+    { href: "/clients", label: "Clients", show: true },
     // Hidden for others, and the page and database also refuse them.
     { href: "/settings/users", label: "Users", show: user.role === "partner" },
   ];

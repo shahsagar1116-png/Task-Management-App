@@ -78,6 +78,22 @@ r = await as(M, `insert into compliance_types (code,name,category,frequency) val
 r = await as(M, `insert into tasks (client_id, compliance_type_id, period_label, title) values ('${C}','${CT}','Nov-2026','a'),('${C}','${CT}','Nov-2026','b')`); check("unique task per period", !!r.error && /unique|duplicate/.test(r.error), r);
 r = await as(S, `insert into follow_ups (task_id, client_id, channel, sent_by) values ('${T1}','${C}','whatsapp','${S}') returning id`); check("staff logs follow-up on own task", r.rows?.length === 1, r);
 r = await as(S, `insert into follow_ups (task_id, client_id, channel, sent_by) values ('${T2}','${C}','whatsapp','${S}')`); check("staff cannot log on others' task", !!r.error, r);
+// Phase 2: client master
+r = await as(M, `insert into clients (name, pan) values ('Bad PAN', 'ABCDE1234')`); check("bad PAN refused", !!r.error, r);
+r = await as(M, `insert into clients (name, gstins) values ('Bad GSTIN', '{24ABCDE1234F1Z}')`); check("bad GSTIN refused", !!r.error, r);
+r = await as(M, `insert into clients (name, tan) values ('Bad TAN', 'AHMA1234')`); check("bad TAN refused", !!r.error, r);
+r = await as(M, `insert into clients (name) values ('  ')`); check("blank name refused", !!r.error, r);
+r = await as(M, `insert into clients (name, client_code, type, pan, gstins, tan, cin_llpin) values ('Shah Traders','C0001','firm','AAAFS1234K','{24AAAFS1234K1Z5,27AAAFS1234K1Z1}','AHMS12345B','AAB-1234') returning id, search_text`);
+check("good client saved", r.rows?.length === 1, r);
+const C2 = r.rows?.[0]?.id;
+check("search text has GSTIN", r.rows?.[0]?.search_text.includes("27aaafs1234k1z1"), r);
+r = await as(M, `insert into clients (name, client_code) values ('Dup','C0001')`); check("duplicate client code refused", !!r.error, r);
+r = await as(S, `select name from clients where id='${C2}'`); check("staff can read clients", r.rows?.length === 1, r);
+r = await as(S, `update clients set name='x' where id='${C2}' returning id`); check("staff cannot edit client", r.rows?.length === 0, r);
+r = await as(M, `update clients set group_name='Shah Group' where id='${C2}' returning search_text`); check("manager edits client, search updated", r.rows?.[0]?.search_text.includes("shah group"), r);
+r = await as(P, `update clients set is_deleted=true where id='${C2}' returning id`); check("partner soft deletes client", r.rows?.length === 1, r);
+r = await as(P, `update clients set is_deleted=false where id='${C2}' returning id`); check("partner restores client", r.rows?.length === 1, r);
+r = await as(O, `update clients set name='x' where id='${C2}' returning id`); check("other firm cannot edit client", r.rows?.length === 0, r);
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);
 r = await as(S2, `select count(*)::int n from users`); check("inactive user sees nothing", r.rows?.[0].n === 0, r);

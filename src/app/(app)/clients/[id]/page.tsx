@@ -1,0 +1,302 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireSession } from "@/lib/session";
+import { createClient } from "@/lib/supabase/server";
+import { CLIENT_COLUMNS, CLIENT_TYPE_LABELS, type Client } from "@/lib/clients";
+import { CLOSED_STATUSES, TASK_STATUS_LABELS, type TaskStatus } from "@/lib/tasks";
+import { formatDate } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { Card, CardContent } from "@/components/ui/card";
+import { Alert } from "@/components/ui/alert";
+import { buttonVariants } from "@/components/ui/button";
+import { firmStaff } from "../query";
+import { DeleteClientButton } from "./delete-button";
+
+export const metadata = { title: "Client" };
+
+const TABS = [
+  { key: "profile", label: "Profile" },
+  { key: "compliances", label: "Compliances" },
+  { key: "open", label: "Open tasks" },
+  { key: "completed", label: "Completed tasks" },
+  { key: "followups", label: "Follow-up history" },
+] as const;
+type Tab = (typeof TABS)[number]["key"];
+
+type TaskRow = {
+  id: string;
+  title: string;
+  period_label: string | null;
+  status: TaskStatus;
+  due_date: string | null;
+  completed_on: string | null;
+  acknowledgement_no: string | null;
+  assigned_to: string | null;
+};
+
+const CHANNEL_LABELS: Record<string, string> = { whatsapp: "WhatsApp", email: "Email", call: "Call" };
+
+function Empty({ children }: { children: React.ReactNode }) {
+  return <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>;
+}
+
+export default async function ClientPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ tab?: string; saved?: string }>;
+}) {
+  const session = await requireSession();
+  const role = session.user.role;
+  const { id } = await params;
+  const sp = await searchParams;
+  const tab: Tab = TABS.some((t) => t.key === sp.tab) ? (sp.tab as Tab) : "profile";
+
+  const supabase = await createClient();
+  const { data: c } = await supabase.from("clients").select(CLIENT_COLUMNS).eq("id", id).maybeSingle<Client>();
+  // Deleted clients are visible to partners only (to restore them).
+  if (!c || (c.is_deleted && role !== "partner")) notFound();
+
+  const staff = await firmStaff();
+  const staffName = new Map(staff.map((s) => [s.id, s.name]));
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-start gap-3">
+        <div>
+          <Link href="/clients" className="text-sm text-muted-foreground hover:underline">
+            ← Clients
+          </Link>
+          <h1 className="text-2xl font-semibold">
+            {c.name}
+            {c.client_code && <span className="ml-2 text-base font-normal text-muted-foreground">{c.client_code}</span>}
+          </h1>
+        </div>
+        <div className="ml-auto flex gap-2">
+          {role !== "staff" && !c.is_deleted && (
+            <Link href={`/clients/${c.id}/edit`} className={buttonVariants({ variant: "outline" })}>
+              Edit
+            </Link>
+          )}
+          {role === "partner" && <DeleteClientButton id={c.id} name={c.name} deleted={c.is_deleted} />}
+        </div>
+      </div>
+
+      {sp.saved && <Alert tone="success">Client saved.</Alert>}
+      {c.is_deleted && <Alert tone="error">This client is deleted. Click “Restore client” to bring it back.</Alert>}
+      {!c.active && !c.is_deleted && <Alert>This client is marked inactive.</Alert>}
+
+      <nav className="flex gap-1 overflow-x-auto border-b text-sm">
+        {TABS.map((t) => (
+          <Link
+            key={t.key}
+            href={t.key === "profile" ? `/clients/${c.id}` : `/clients/${c.id}?tab=${t.key}`}
+            className={cn(
+              "-mb-px whitespace-nowrap border-b-2 px-3 py-2",
+              tab === t.key ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {t.label}
+          </Link>
+        ))}
+      </nav>
+
+      <Card>
+        <CardContent className="pt-6">
+          {tab === "profile" && <Profile c={c} staffName={staffName} />}
+          {tab === "compliances" && <Compliances clientId={c.id} staffName={staffName} />}
+          {(tab === "open" || tab === "completed") && (
+            <Tasks clientId={c.id} closed={tab === "completed"} staffName={staffName} isStaff={role === "staff"} />
+          )}
+          {tab === "followups" && <FollowUps clientId={c.id} staffName={staffName} />}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function Profile({ c, staffName }: { c: Client; staffName: Map<string, string> }) {
+  const rows: [string, React.ReactNode][] = [
+    ["Type", c.type ? CLIENT_TYPE_LABELS[c.type] : ""],
+    ["PAN", c.pan],
+    ["GSTIN", c.gstins.map((g) => <div key={g}>{g}</div>)],
+    ["TAN", c.tan],
+    ["CIN / LLPIN", c.cin_llpin],
+    ["Contact person", c.contact_person],
+    ["Mobile", c.mobile],
+    ["WhatsApp number", c.whatsapp_number],
+    ["Email", c.email],
+    ["Group", c.group_name],
+    ["Assigned staff", c.default_staff_id ? staffName.get(c.default_staff_id) : ""],
+    ["Remarks", <span key="r" className="whitespace-pre-wrap">{c.remarks}</span>],
+    ["Status", c.active ? "Active" : "Inactive"],
+    ["Added on", formatDate(c.created_at)],
+    ["Last changed", formatDate(c.updated_at)],
+  ];
+  return (
+    <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[180px_1fr]">
+      {rows.map(([k, v]) => (
+        <div key={k} className="contents">
+          <dt className="text-muted-foreground">{k}</dt>
+          <dd className={cn(["PAN", "GSTIN", "TAN", "CIN / LLPIN"].includes(k) && "font-mono")}>{v || "—"}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+async function Compliances({ clientId, staffName }: { clientId: string; staffName: Map<string, string> }) {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("client_compliances")
+    .select("id, assigned_to, start_period, end_period, active, compliance_types(code, name, frequency)")
+    .eq("client_id", clientId)
+    .eq("is_deleted", false)
+    .returns<
+      {
+        id: string;
+        assigned_to: string | null;
+        start_period: string | null;
+        end_period: string | null;
+        active: boolean;
+        compliance_types: { code: string; name: string; frequency: string } | null;
+      }[]
+    >();
+  if (!data?.length) return <Empty>No compliances mapped yet. Compliance mapping arrives in Phase 3.</Empty>;
+  return (
+    <table className="w-full text-left text-sm">
+      <thead className="border-b text-muted-foreground">
+        <tr>
+          <th className="py-2 pr-4 font-medium">Compliance</th>
+          <th className="py-2 pr-4 font-medium">Frequency</th>
+          <th className="py-2 pr-4 font-medium">Assigned to</th>
+          <th className="py-2 pr-4 font-medium">From</th>
+          <th className="py-2 pr-4 font-medium">To</th>
+          <th className="py-2 font-medium">Active</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y">
+        {data.map((m) => (
+          <tr key={m.id}>
+            <td className="py-2 pr-4">{m.compliance_types?.name}</td>
+            <td className="py-2 pr-4 capitalize">{m.compliance_types?.frequency}</td>
+            <td className="py-2 pr-4">{m.assigned_to ? staffName.get(m.assigned_to) : ""}</td>
+            <td className="py-2 pr-4">{m.start_period}</td>
+            <td className="py-2 pr-4">{m.end_period}</td>
+            <td className="py-2">{m.active ? "Yes" : "No"}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+async function Tasks({
+  clientId,
+  closed,
+  staffName,
+  isStaff,
+}: {
+  clientId: string;
+  closed: boolean;
+  staffName: Map<string, string>;
+  isStaff: boolean;
+}) {
+  const supabase = await createClient();
+  const list = `(${CLOSED_STATUSES.join(",")})`;
+  let q = supabase
+    .from("tasks")
+    .select("id, title, period_label, status, due_date, completed_on, acknowledgement_no, assigned_to")
+    .eq("client_id", clientId)
+    .eq("is_deleted", false);
+  q = closed ? q.in("status", CLOSED_STATUSES) : q.not("status", "in", list);
+  const { data } = await q
+    .order(closed ? "completed_on" : "due_date", { ascending: !closed, nullsFirst: false })
+    .limit(500)
+    .returns<TaskRow[]>();
+
+  if (!data?.length)
+    return (
+      <Empty>
+        {closed ? "No completed tasks" : "No open tasks"}
+        {isStaff ? " assigned to you" : ""} for this client yet.
+      </Empty>
+    );
+  return (
+    <table className="w-full text-left text-sm">
+      <thead className="border-b text-muted-foreground">
+        <tr>
+          <th className="py-2 pr-4 font-medium">Task</th>
+          <th className="py-2 pr-4 font-medium">Period</th>
+          <th className="py-2 pr-4 font-medium">Status</th>
+          <th className="py-2 pr-4 font-medium">{closed ? "Completed on" : "Due date"}</th>
+          <th className="py-2 font-medium">{closed ? "Acknowledgement no." : "Assigned to"}</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y">
+        {data.map((t) => (
+          <tr key={t.id}>
+            <td className="py-2 pr-4">{t.title}</td>
+            <td className="py-2 pr-4">{t.period_label}</td>
+            <td className="py-2 pr-4">{TASK_STATUS_LABELS[t.status]}</td>
+            <td className="py-2 pr-4">{formatDate(closed ? t.completed_on : t.due_date)}</td>
+            <td className="py-2">{closed ? t.acknowledgement_no : t.assigned_to ? staffName.get(t.assigned_to) : ""}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+async function FollowUps({ clientId, staffName }: { clientId: string; staffName: Map<string, string> }) {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("follow_ups")
+    .select("id, channel, message, sent_by, sent_on, client_response, next_follow_up_on, tasks(title)")
+    .eq("client_id", clientId)
+    .eq("is_deleted", false)
+    .order("sent_on", { ascending: false })
+    .limit(500)
+    .returns<
+      {
+        id: string;
+        channel: string;
+        message: string | null;
+        sent_by: string | null;
+        sent_on: string;
+        client_response: string | null;
+        next_follow_up_on: string | null;
+        tasks: { title: string } | null;
+      }[]
+    >();
+  if (!data?.length) return <Empty>No follow-ups yet. WhatsApp and email follow-ups arrive in Phase 7.</Empty>;
+  return (
+    <table className="w-full text-left text-sm">
+      <thead className="border-b text-muted-foreground">
+        <tr>
+          <th className="py-2 pr-4 font-medium">Sent on</th>
+          <th className="py-2 pr-4 font-medium">Channel</th>
+          <th className="py-2 pr-4 font-medium">Task</th>
+          <th className="py-2 pr-4 font-medium">Message</th>
+          <th className="py-2 pr-4 font-medium">Sent by</th>
+          <th className="py-2 pr-4 font-medium">Client response</th>
+          <th className="py-2 font-medium">Next follow-up</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y">
+        {data.map((f) => (
+          <tr key={f.id}>
+            <td className="py-2 pr-4 whitespace-nowrap">{formatDate(f.sent_on)}</td>
+            <td className="py-2 pr-4">{CHANNEL_LABELS[f.channel] ?? f.channel}</td>
+            <td className="py-2 pr-4">{f.tasks?.title}</td>
+            <td className="py-2 pr-4 whitespace-pre-wrap">{f.message}</td>
+            <td className="py-2 pr-4">{f.sent_by ? staffName.get(f.sent_by) : ""}</td>
+            <td className="py-2 pr-4">{f.client_response}</td>
+            <td className="py-2">{formatDate(f.next_follow_up_on)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
