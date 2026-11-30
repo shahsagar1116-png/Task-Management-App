@@ -19,6 +19,7 @@ You need your Supabase and Vercel accounts. Do not paste any key into chat or in
 1. In the project, open **SQL Editor** (left menu) and click **New query**.
 2. Open [`supabase/migrations/0001_phase1_schema.sql`](supabase/migrations/0001_phase1_schema.sql) on GitHub, click the **Copy raw file** button, and paste it into the query box.
 3. Click **Run**. You should see "Success. No rows returned".
+4. Click **+** for another new query, and do the same with [`supabase/migrations/0002_api_grants.sql`](supabase/migrations/0002_api_grants.sql). It lets the app read the tables.
 
 ### 3. Create your own partner login
 
