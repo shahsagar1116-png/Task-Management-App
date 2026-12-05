@@ -28,14 +28,16 @@ export default async function ClientsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await requireSession();
+  // Start the lists that don't depend on the login while the login is checked.
+  const staffP = firmStaff();
+  const groupsP = firmGroups();
+  const [session, params] = await Promise.all([requireSession(), searchParams]);
   const role = session.user.role;
   const canEdit = role === "partner" || role === "manager";
-  const params = await searchParams;
   const f = parseFilters(params, session);
   const deletedNotice = params.deleted === "1";
 
-  const [{ clients, count, error }, staff, groups] = await Promise.all([findClients(f), firmStaff(), firmGroups()]);
+  const [{ clients, count, error }, staff, groups] = await Promise.all([findClients(f), staffP, groupsP]);
   const staffName = new Map(staff.map((s) => [s.id, s.name]));
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
   const firstShown = count === 0 ? 0 : (f.page - 1) * PAGE_SIZE + 1;

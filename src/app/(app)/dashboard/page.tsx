@@ -45,15 +45,14 @@ export default async function DashboardPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await requireSession();
-  const { user } = session;
-  const isManager = user.role !== "staff";
-  const params = await searchParams;
   const today = todayIst();
   const supabase = await createClient();
 
-  // Everything that does not depend on the chosen compliance, in parallel.
-  const [summaryRes, users, { types }, followUpsRes] = await Promise.all([
+  // The login check and everything that does not depend on the chosen
+  // compliance, in parallel. Row Level Security limits what staff get back.
+  const [session, params, summaryRes, users, { types }, followUpsRes] = await Promise.all([
+    requireSession(),
+    searchParams,
     supabase.rpc("dashboard_summary", { p_today: today }),
     userOptions(),
     listComplianceTypes(supabase),
@@ -68,6 +67,8 @@ export default async function DashboardPage({
       .limit(20)
       .returns<FollowUpRow[]>(),
   ]);
+  const { user } = session;
+  const isManager = user.role !== "staff";
   const summary: DashboardSummary = (summaryRes.data as DashboardSummary | null) ?? EMPTY_SUMMARY;
   const userName = new Map(users.map((u) => [u.id, u.name]));
 

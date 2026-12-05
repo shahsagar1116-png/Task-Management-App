@@ -30,18 +30,22 @@ export default async function TasksPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await requireSession();
+  // Start the lists that don't depend on the login while the login is checked.
+  const sessionP = requireSession();
+  const supabase = await createClient();
+  const usersP = userOptions();
+  const clientsP = clientOptions();
+  const typesP = listComplianceTypes(supabase);
+  const [session, params] = await Promise.all([sessionP, searchParams]);
   const isManager = session.user.role !== "staff";
-  const params = await searchParams;
   const f = parseFilters(params, session);
   const today = todayIst();
 
-  const supabase = await createClient();
   const [{ tasks, count, error }, users, clients, { types }] = await Promise.all([
     findTasks(f, f.view === "board" ? { limit: BOARD_LIMIT } : {}),
-    userOptions(),
-    clientOptions(),
-    listComplianceTypes(supabase),
+    usersP,
+    clientsP,
+    typesP,
   ]);
   const userName = new Map(users.map((u) => [u.id, u.name]));
   // Period choices: last, this and next financial year, in the same format as tasks.

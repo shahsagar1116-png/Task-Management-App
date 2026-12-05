@@ -7,7 +7,7 @@ import { todayIst } from "@/lib/compliance";
 import { TASK_STATUS_LABELS, addDays, isTaskStatus, nextStatuses, type Priority, type TaskStatus } from "@/lib/tasks";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { CheckboxSubmit, SubmitButton, TextSubmit } from "@/components/ui/submit-button";
 import { userOptions } from "../query";
 import { DueDate, PriorityBadge, StatusBadge } from "../ui";
 import { removeDocument, setTaskDeleted, toggleDocument } from "../actions";
@@ -81,25 +81,24 @@ export default async function TaskPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ created?: string }>;
 }) {
-  const session = await requireSession();
-  const role = session.user.role;
-  const isManager = role !== "staff";
-  const { id } = await params;
-  const sp = await searchParams;
+  // The login check and every query below run at the same time (one wait, not
+  // two or three in a row). Row Level Security still decides what comes back.
+  const sessionP = requireSession();
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
   const supabase = await createClient();
-  const { data: t } = await supabase
+  const taskP = supabase
     .from("tasks")
     .select(
       "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, remarks, assigned_to, reviewer_id, client_id, source, next_follow_up_on, status_reason, is_deleted, created_at, clients(name, client_code, contact_person, email, mobile, whatsapp_number), compliance_types(name, requires_ack)",
     )
     .eq("id", id)
     .maybeSingle<Task>();
-  // Row Level Security hides other people's tasks from staff.
-  if (!t || (t.is_deleted && role !== "partner")) notFound();
 
-  const [users, { data: docs }, { data: activity }, { data: followUps }, templates] = await Promise.all([
+  const [session, { data: t }, users, { data: docs }, { data: activity }, { data: followUps }, templates] = await Promise.all([
+    sessionP,
+    taskP,
     userOptions(),
     supabase
       .from("task_documents")
@@ -137,6 +136,10 @@ export default async function TaskPage({
       >(),
     templatesForSending(supabase),
   ]);
+  const role = session.user.role;
+  const isManager = role !== "staff";
+  // Row Level Security hides other people's tasks from staff.
+  if (!t || (t.is_deleted && role !== "partner")) notFound();
   const name = new Map(users.map((u) => [u.id, u.name]));
   const active = users.filter((u) => u.active);
   const today = todayIst();
@@ -193,9 +196,9 @@ export default async function TaskPage({
           <form action={setTaskDeleted} className="ml-auto">
             <input type="hidden" name="id" value={t.id} />
             <input type="hidden" name="deleted" value={String(!t.is_deleted)} />
-            <Button type="submit" variant={t.is_deleted ? "default" : "outline"}>
+            <SubmitButton variant={t.is_deleted ? "default" : "outline"} pendingText={t.is_deleted ? "Restoring…" : "Deleting…"}>
               {t.is_deleted ? "Restore task" : "Delete task"}
-            </Button>
+            </SubmitButton>
           </form>
         )}
       </div>
@@ -259,18 +262,11 @@ export default async function TaskPage({
                       <input type="hidden" name="doc_id" value={d.id} />
                       <input type="hidden" name="task_id" value={t.id} />
                       <input type="hidden" name="received" value={String(!d.received)} />
-                      <button
-                        type="submit"
+                      <CheckboxSubmit
+                        checked={d.received}
                         disabled={!canEdit}
-                        className={
-                          d.received
-                            ? "h-5 w-5 rounded border border-green-600 bg-green-600 text-xs text-white"
-                            : "h-5 w-5 rounded border border-input bg-background"
-                        }
-                        aria-label={d.received ? `Mark ${d.document_name} not received` : `Mark ${d.document_name} received`}
-                      >
-                        {d.received ? "✓" : ""}
-                      </button>
+                        label={d.received ? `Mark ${d.document_name} not received` : `Mark ${d.document_name} received`}
+                      />
                     </form>
                     <span className={d.received ? "text-muted-foreground line-through" : ""}>{d.document_name}</span>
                     <span className="ml-auto text-xs text-muted-foreground">
@@ -280,9 +276,9 @@ export default async function TaskPage({
                       <form action={removeDocument}>
                         <input type="hidden" name="doc_id" value={d.id} />
                         <input type="hidden" name="task_id" value={t.id} />
-                        <button type="submit" className="text-xs text-muted-foreground hover:text-destructive" aria-label={`Remove ${d.document_name}`}>
+                        <TextSubmit className="text-xs text-muted-foreground hover:text-destructive" label={`Remove ${d.document_name}`}>
                           Remove
-                        </button>
+                        </TextSubmit>
                       </form>
                     )}
                   </li>

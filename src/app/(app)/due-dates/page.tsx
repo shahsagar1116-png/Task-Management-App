@@ -7,6 +7,7 @@ import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Label, Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { NotAllowed } from "../not-allowed";
@@ -43,6 +44,8 @@ export default async function DueDatesPage({ searchParams }: { searchParams: Pro
   const show = one(sp.show) || "all"; // all | upcoming | extended
 
   const supabase = await createClient();
+  // The total doesn't depend on the filters, so fetch it alongside.
+  const totalP = supabase.from("due_dates").select("id", { count: "exact", head: true }).eq("is_deleted", false);
   const { types } = await listComplianceTypes(supabase);
   const typeById = new Map(types.map((t) => [t.id, t]));
 
@@ -57,13 +60,11 @@ export default async function DueDatesPage({ searchParams }: { searchParams: Pro
   }
   if (show === "upcoming") q = q.or(`due_date.gte.${today},extended_due_date.gte.${today}`);
   if (show === "extended") q = q.not("extended_due_date", "is", null);
-  const { data, error } = await q.order("due_date").order("period_label").limit(2000).returns<Row[]>();
+  const [{ data, error }, { count: total }] = await Promise.all([
+    q.order("due_date").order("period_label").limit(2000).returns<Row[]>(),
+    totalP,
+  ]);
   const rows = (data ?? []).filter((r) => typeById.has(r.compliance_type_id));
-
-  const { count: total } = await supabase
-    .from("due_dates")
-    .select("id", { count: "exact", head: true })
-    .eq("is_deleted", false);
 
   const fillYears = defaultFillYears(today);
 
@@ -76,9 +77,9 @@ export default async function DueDatesPage({ searchParams }: { searchParams: Pro
             Compliance types and rules
           </Link>
           <form action={fillCalendarAction}>
-            <Button type="submit" variant={total ? "outline" : "default"}>
+            <SubmitButton variant={total ? "outline" : "default"} pendingText="Filling calendar…">
               Fill calendar {fyLabel(fillYears[0])} to {fyLabel(fillYears[2])}
-            </Button>
+            </SubmitButton>
           </form>
         </div>
       </div>

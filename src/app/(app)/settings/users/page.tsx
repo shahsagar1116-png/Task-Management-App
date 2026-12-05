@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { ROLES, ROLE_LABELS, type AppUser } from "@/lib/roles";
 import { formatDate } from "@/lib/format";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Select } from "@/components/ui/input";
 import { NotAllowed } from "../../not-allowed";
 import { AddUserForm } from "./add-user-form";
@@ -84,9 +84,9 @@ export default async function UsersPage() {
                               </option>
                             ))}
                           </Select>
-                          <Button size="sm" variant="outline" type="submit">
+                          <SubmitButton size="sm" variant="outline" pendingText="Saving…">
                             Save
-                          </Button>
+                          </SubmitButton>
                         </form>
                       )}
                     </td>
@@ -99,9 +99,9 @@ export default async function UsersPage() {
                           <input type="hidden" name="id" value={u.id} />
                           <input type="hidden" name="active" value={String(!u.active)} />
                           <span>{u.active ? "Active" : "Inactive"}</span>
-                          <Button size="sm" variant={u.active ? "outline" : "default"} type="submit">
+                          <SubmitButton size="sm" variant={u.active ? "outline" : "default"} pendingText="Saving…">
                             {u.active ? "Deactivate" : "Reactivate"}
-                          </Button>
+                          </SubmitButton>
                         </form>
                       )}
                     </td>
