@@ -167,6 +167,42 @@ r = await as(M, `update tasks set is_deleted=true where id='${T5}'`); check("man
 r = await as(P, `update tasks set is_deleted=true where id='${T5}' returning id`); check("partner soft deletes task", r.rows?.length === 1, r);
 r = await as(P, `update tasks set is_deleted=false where id='${T5}' returning id`); check("partner restores task", r.rows?.length === 1, r);
 r = await as(O, `select count(*)::int n from tasks`); check("other firm sees no tasks", r.rows?.[0].n === 0, r);
+// Phase 5: recurring task engine
+r = await q(`select public.period_label_start(x)::text d from unnest(array['Nov-2026','Q3 FY 2026-27','H2 FY 2026-27','FY 2026-27','AY 2027-28','junk']) x`);
+check("period label start dates", JSON.stringify(r.rows.map((x) => x.d)) === JSON.stringify(["2026-11-01","2026-10-01","2026-10-01","2026-04-01","2026-04-01",null]), r.rows);
+await as(M, `insert into due_dates (compliance_type_id, period_label, period_start, period_end, due_date) values
+  ('${G3B}','Dec-2026','2026-12-01','2026-12-31','2027-01-20'),
+  ('${G3B}','Jan-2027','2027-01-01','2027-01-31','2027-02-20')`);
+r = await as(M, `insert into clients (name) values ('Old client'),('Closed client') returning id`);
+const [C4, C5] = r.rows.map((x) => x.id);
+await as(M, `update clients set active=false where id='${C5}'`);
+await as(M, `insert into client_compliances (client_id, compliance_type_id, assigned_to, start_period, end_period) values
+  ('${C4}','${G3B}','${S2}','Apr-2026','Oct-2026'), ('${C5}','${G3B}','${S2}','Nov-2026', null)`);
+const GEN = (preview) => `select client_id, title, assigned_to, due_date::text d, task_id from public.generate_recurring_tasks(${preview}, 30, '2026-12-25')`;
+r = await as(S, GEN(true)); check("staff cannot generate tasks", !!r.error, r);
+r = await as(O, GEN(true)); check("other firm's run sees none of ours", r.rows?.length === 0, r);
+r = await as(M, GEN(true));
+check("preview: only the missing task in the next 30 days", r.rows?.length === 1 && r.rows[0].client_id === C2 && r.rows[0].title === "GSTR-3B – Dec-2026" && r.rows[0].d === "2027-01-20" && r.rows[0].task_id === null, r);
+r = await as(M, `select count(*)::int n from tasks where period_label='Dec-2026' and client_id='${C2}'`); check("preview saves nothing", r.rows?.[0].n === 0, r);
+r = await as(M, GEN(false)); const GT = r.rows?.[0]?.task_id;
+check("manager creates the task", r.rows?.length === 1 && !!GT && r.rows[0].assigned_to === S, r);
+r = await as(S, `select source, status, priority, (select count(*)::int from task_documents d where d.task_id=t.id) docs from tasks t where id='${GT}'`);
+check("generated task: recurring, Not started, checklist copied, visible to assignee", r.rows?.[0]?.source === "recurring" && r.rows[0].status === "not_started" && r.rows[0].docs === 4, r);
+r = await as(M, GEN(false)); check("running again creates no duplicates", r.rows?.length === 0, r);
+r = await as(P, `update tasks set is_deleted=true where id='${GT}' returning id`);
+r = await as(M, GEN(false)); check("a deleted task is not created again", r.rows?.length === 0, r);
+await db.exec(`reset role; select set_config('request.jwt.claim.sub','',false);`);
+r = { rows: (await q(`select count(*)::int n from public.generate_recurring_tasks(false, 30, '2026-12-25')`)).rows };
+check("daily job (no user) creates no duplicates", r.rows[0].n === 0, r);
+r = { rows: (await q(`select count(*)::int n from public.generate_recurring_tasks(true, 30, '2027-01-25')`)).rows };
+check("daily job sees next month's tasks for all firms", r.rows[0].n === 2, r);
+r = await as(M, `select run_by, created_count from task_generation_runs order by at, created_count desc`);
+check("runs logged (who, how many)", r.rows?.length === 4 && r.rows[0].run_by === M && r.rows[0].created_count === 1 && r.rows[3].run_by === null, r);
+r = await as(S, `select count(*)::int n from task_generation_runs`); check("staff cannot read run log", r.rows?.[0].n === 0, r);
+r = await as(M, `select public.recurring_task_candidates(null, '2026-12-25', 30)`); check("helper not callable directly", !!r.error, r);
+const DD2 = (await as(M, `select id from due_dates where compliance_type_id='${G3B}' and period_label='Dec-2026'`)).rows[0].id;
+r = await as(M, `select public.save_due_date('${DD2}','2027-01-20','2027-01-31','extension') n`); check("extension counts the open Dec task", r.rows?.[0]?.n === 1, r);
+r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("extension moves open task", r.rows?.[0]?.d === "2027-01-31", r);
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);
 r = await as(S2, `select count(*)::int n from users`); check("inactive user sees nothing", r.rows?.[0].n === 0, r);

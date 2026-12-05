@@ -2,7 +2,7 @@
 
 Compliance task tracker for Sagar B Shah & Associates. Built with Next.js, Supabase (Mumbai region) and Vercel. The full requirements are in [CLAUDE.md](CLAUDE.md).
 
-**Status:** Phase 3 of 8 (compliance types, due-date calendar and mapping).
+**Status:** Phase 5 of 8 (recurring task engine).
 
 ## Set up (one time)
 
@@ -92,6 +92,16 @@ You need your Supabase and Vercel accounts. Do not paste any key into chat or in
 6. Open **Due dates**, choose Compliance **GSTR-3B (monthly)**, and click **Edit** on a month. Enter an **Extended due date** and a note such as the CBIC notification number, and click **Save**. The calendar shows the new date and the change history shows who changed it and when. (Second half of the acceptance test.) Once tasks exist (Phase 4 and 5), the message also says how many open tasks moved.
 7. Sign in as staff: there are no Compliances or Due dates links, and typing `/due-dates` shows **Not allowed**.
 
+## Phase 5 test (recurring tasks)
+
+1. Run [`supabase/migrations/0007_phase5_recurring.sql`](supabase/migrations/0007_phase5_recurring.sql) once in the SQL Editor.
+2. In Vercel: **Settings > Environment Variables**, add `CRON_SECRET` with any long random text (for example 40 letters and numbers typed at random), for all environments, then redeploy. Vercel sends it when it starts the daily job, so nobody else can.
+3. Sign in as partner, open **Tasks** and click **Generate tasks**. The page lists every task due in the next 30 days that does not exist yet (client, task, assignee, due date). Nothing is saved yet.
+4. Click **Create N tasks**. Open one task: title like "GSTR-3B – Nov-2026", assignee from the mapping, due date from the calendar, the document checklist filled in.
+5. Click **Generate tasks** again: "No new tasks to create". (Running it twice creates no duplicates.)
+6. Open **Due dates**, give one of those periods an **Extended due date** and save. The message says how many open tasks moved; the tasks now show the new date.
+7. Next morning, open **Generate tasks**: under **Recent runs** you see "Daily 7 AM job". (Vercel's free plan starts it some time between about 6:30 and 7:30 AM.)
+
 ## For developers
 
 ```bash
@@ -106,5 +116,5 @@ npm run lint && npm run typecheck && npm run test:unit && npm run test:db && npm
 - `src/app/(auth)`: sign-in, forgot and reset password. `src/app/(app)`: signed-in pages.
 - `src/lib/session.ts`: the signed-in user and role.
 - `src/lib/clients.ts`: client fields and PAN/GSTIN/mobile checks, shared by the form and the Excel import (tests in `tests/clients.test.mjs`, `npm run test:unit`).
-- `src/lib/compliance.ts`: period labels (Nov-2026, Q3 FY 2026-27, AY 2027-28) and due-date rules ("M+1:20" = 20th of the month after the period ends), tests in `tests/compliance.test.mjs`. `src/lib/compliance-db.ts` fills the calendar from the rules.
+- `src/lib/compliance.ts`: period labels (Nov-2026, Q3 FY 2026-27, AY 2027-28) and due-date rules ("M+1:20" = 20th of the month after the period ends), tests in `tests/compliance.test.mjs`. `src/lib/compliance-db.ts` fills the calendar from the rules and calls the recurring task engine (`generate_recurring_tasks` in `0007_phase5_recurring.sql`). `src/app/api/cron/daily` is the daily job (Vercel Cron, `vercel.json`, needs `CRON_SECRET`).
 - `src/lib/excel.ts`: reading and writing client Excel files (exceljs).

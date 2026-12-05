@@ -50,3 +50,36 @@ export async function fillCalendar(
   }
   return { added, error: null };
 }
+
+// ---------- Recurring task engine (Phase 5) ---------------------------------
+
+/** How far ahead the engine looks: tasks due in the next 30 days (spec R2). */
+export const GENERATE_DAYS_AHEAD = 30;
+
+export type GeneratedTask = {
+  task_id: string | null;
+  firm_id: string;
+  client_id: string;
+  client_name: string;
+  compliance_type_id: string;
+  period_label: string;
+  title: string;
+  assigned_to: string | null;
+  assignee_name: string | null;
+  due_date: string;
+};
+
+/**
+ * Lists (preview) or creates the recurring tasks due in the next 30 days.
+ * The database function does the work, so a task is never created twice
+ * (0007_phase5_recurring.sql). Signed in: the user's firm (partner or
+ * manager only). With the secret key: every firm.
+ */
+export async function generateTasks(
+  supabase: SupabaseClient,
+  opts: { preview: boolean },
+): Promise<{ tasks: GeneratedTask[]; error: string | null }> {
+  const { data, error } = await supabase
+    .rpc("generate_recurring_tasks", { p_preview: opts.preview, p_days: GENERATE_DAYS_AHEAD });
+  return { tasks: (data as GeneratedTask[] | null) ?? [], error: error?.message ?? null };
+}
