@@ -154,6 +154,8 @@ export default async function TasksPage({
                 <option value="overdue">Overdue</option>
                 <option value="week">Due this week</option>
                 <option value="soon">Due in next 3 days</option>
+                <option value="followup">Follow-up due today</option>
+                <option value="done">Completed this month</option>
               </Select>
             </div>
             {isManager && (

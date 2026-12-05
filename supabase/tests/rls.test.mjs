@@ -203,6 +203,34 @@ r = await as(M, `select public.recurring_task_candidates(null, '2026-12-25', 30)
 const DD2 = (await as(M, `select id from due_dates where compliance_type_id='${G3B}' and period_label='Dec-2026'`)).rows[0].id;
 r = await as(M, `select public.save_due_date('${DD2}','2027-01-20','2027-01-31','extension') n`); check("extension counts the open Dec task", r.rows?.[0]?.n === 1, r);
 r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("extension moves open task", r.rows?.[0]?.d === "2027-01-31", r);
+// Phase 6: dashboard counts match the task list rules, and RLS applies
+{
+  const D = "2027-01-25";
+  await as(M, `update tasks set status='waiting_on_client', next_follow_up_on='2027-01-20' where id='${T4}'`);
+  const SUM = `select public.dashboard_summary('${D}') s`;
+  const listCount = async (uid, where) => (await as(uid, `select count(*)::int n from tasks where not is_deleted and ${where}`)).rows[0].n;
+  const OPEN = `status in ('not_started','waiting_on_client','in_progress','ready_for_review')`;
+  for (const [who, uid] of [["manager", M], ["staff", S]]) {
+    const s = (await as(uid, SUM)).rows?.[0]?.s;
+    const want = {
+      overdue: await listCount(uid, `${OPEN} and due_date < '${D}'`),
+      due_this_week: await listCount(uid, `${OPEN} and due_date between '${D}' and '2027-01-31'`),
+      waiting_on_client: await listCount(uid, `status='waiting_on_client'`),
+      ready_for_review: await listCount(uid, `status='ready_for_review'`),
+      completed_this_month: await listCount(uid, `status='filed' and completed_on between '2027-01-01' and '${D}'`),
+      follow_ups_today: await listCount(uid, `status='waiting_on_client' and next_follow_up_on <= '${D}'`),
+    };
+    check(`${who} dashboard counts match task list`, !!s && Object.entries(want).every(([k, v]) => s[k] === v), { s, want });
+    const open = await listCount(uid, OPEN);
+    check(`${who} workload adds up to open tasks`, s?.workload.reduce((a, w) => a + w.open, 0) === open, { s, open });
+  }
+  const ss = (await as(S, SUM)).rows[0].s;
+  check("staff workload is own only", ss.workload.every((w) => w.user_id === S) && ss.follow_ups_today >= 1, ss);
+  const ms = (await as(M, SUM)).rows[0].s;
+  check("manager sees more than staff", ms.workload.length > 1, ms); if (process.env.SHOW) console.log(JSON.stringify(ms), JSON.stringify(ss));
+  r = await as(O, SUM); check("other firm dashboard is empty", r.rows?.[0]?.s.overdue === 0 && r.rows[0].s.workload.length === 0, r);
+  r = await as(S, `select public.dashboard_summary() s`); check("dashboard defaults to today", !!r.rows?.[0]?.s?.today, r);
+}
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);
 r = await as(S2, `select count(*)::int n from users`); check("inactive user sees nothing", r.rows?.[0].n === 0, r);
