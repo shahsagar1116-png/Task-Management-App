@@ -4,9 +4,10 @@ import { NotAllowed } from "../../not-allowed";
 import { firmCodeFormat } from "../../clients/query";
 import { CodeFormatForm } from "./code-format-form";
 import { ReminderForm } from "./reminder-form";
+import { MorningForm } from "./morning-form";
 import { createClient } from "@/lib/supabase/server";
 import { listTemplates } from "@/lib/followups-db";
-import { emailConfigured } from "@/lib/email";
+import { emailConfigured, emailTestMode } from "@/lib/email";
 
 export const metadata = { title: "Firm settings" };
 
@@ -18,9 +19,14 @@ export default async function FirmSettingsPage() {
     firmCodeFormat(),
     supabase
       .from("firms")
-      .select("auto_reminder_enabled, auto_reminder_days, auto_reminder_template_id")
+      .select("auto_reminder_enabled, auto_reminder_days, auto_reminder_template_id, morning_emails_enabled")
       .eq("id", session.user.firm_id)
-      .maybeSingle<{ auto_reminder_enabled: boolean; auto_reminder_days: number; auto_reminder_template_id: string | null }>(),
+      .maybeSingle<{
+        auto_reminder_enabled: boolean;
+        auto_reminder_days: number;
+        auto_reminder_template_id: string | null;
+        morning_emails_enabled: boolean;
+      }>(),
     listTemplates(supabase, { activeOnly: true }),
   ]);
   const reminderTemplate =
@@ -60,6 +66,21 @@ export default async function FirmSettingsPage() {
             }}
             templates={templates.map((t) => ({ id: t.id, name: t.name }))}
           />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>8 AM emails</CardTitle>
+          <CardDescription>
+            Every morning at about 8 AM, each person gets an email listing their tasks that are overdue or due in the
+            next 7 days (no email if they have none), and each partner gets a firm summary: the dashboard counts, work
+            per person and the overdue list.
+            {emailTestMode() && ` Test mode is on: every email goes to ${emailTestMode()} instead.`}
+            {!emailConfigured() && " Email sending is not set up yet, so nothing goes out until it is."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <MorningForm enabled={firm?.morning_emails_enabled ?? true} />
         </CardContent>
       </Card>
     </div>
