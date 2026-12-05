@@ -17,12 +17,14 @@ export type BulkClient = {
 
 export function BulkForm({
   typeId,
+  typeName,
   clients,
   staff,
   periods,
   defaultStart,
 }: {
   typeId: string;
+  typeName: string;
   clients: BulkClient[];
   staff: { id: string; name: string }[];
   periods: string[];
@@ -133,7 +135,7 @@ export function BulkForm({
 
       <div className="flex items-center gap-3">
         <Button type="submit" disabled={pending || picked.size === 0}>
-          {pending ? "Applying…" : `Apply to ${picked.size} client${picked.size === 1 ? "" : "s"}`}
+          {pending ? "Applying…" : `Apply ${typeName} to ${picked.size} client${picked.size === 1 ? "" : "s"}`}
         </Button>
         <span className="text-sm text-muted-foreground">{clients.length} client(s) listed</span>
       </div>
