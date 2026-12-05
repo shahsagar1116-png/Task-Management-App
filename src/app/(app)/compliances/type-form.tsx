@@ -142,7 +142,7 @@ export function TypeForm({ id, initial }: { id?: string; initial: TypeInput }) {
 
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" name="requires_ack" defaultChecked={v.requires_ack === "on"} />
-        This is a return: an acknowledgement number is needed to mark a task filed
+        This is a return: an ARN (acknowledgement number) is required to mark a task filed
       </label>
 
       <div className="flex gap-2">

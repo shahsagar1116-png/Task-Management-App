@@ -74,10 +74,23 @@ export function StatusForm({
           </Label>
         )}
         {to === "filed" && (
-          <Label className="flex flex-col">
-            Acknowledgement no. {needsAck ? "*" : "(if any)"}
-            <Input name="acknowledgement_no" required={needsAck} defaultValue={ack} maxLength={100} className={field} />
-          </Label>
+          <>
+            <Label className="flex flex-col">
+              ARN / acknowledgement no. {needsAck ? "*" : "(if any)"}
+              <Input
+                name="acknowledgement_no"
+                required={needsAck}
+                defaultValue={ack}
+                maxLength={100}
+                placeholder="Paste from the filing acknowledgement"
+                className={`${field} font-mono`}
+              />
+            </Label>
+            <Label className="flex flex-col">
+              Filed on *
+              <Input type="date" name="completed_on" required defaultValue={today} max={today} className={field} />
+            </Label>
+          </>
         )}
         {to === "not_applicable" && (
           <Label className="flex flex-col">
@@ -110,12 +123,15 @@ type DetailValues = {
   assigned_to: string;
   reviewer_id: string;
   next_follow_up_on: string | null;
+  completed_on: string | null; // set only for a filed task
+  needs_ack: boolean;
 };
 
 export function DetailsForm({
   id,
   isManager,
   dueLocked,
+  today,
   values: v,
   assignees,
   reviewers,
@@ -123,6 +139,7 @@ export function DetailsForm({
   id: string;
   isManager: boolean;
   dueLocked: boolean;
+  today: string;
   values: DetailValues;
   assignees: { id: string; name: string }[];
   reviewers: { id: string; name: string }[];
@@ -192,9 +209,22 @@ export function DetailsForm({
           </Label>
         )}
         <Label className="flex flex-col">
-          Acknowledgement no.
-          <Input name="acknowledgement_no" defaultValue={v.acknowledgement_no} maxLength={100} className={field} />
+          ARN / acknowledgement no.{v.completed_on !== null && v.needs_ack ? " *" : ""}
+          <Input
+            name="acknowledgement_no"
+            defaultValue={v.acknowledgement_no}
+            required={v.completed_on !== null && v.needs_ack}
+            readOnly={v.completed_on !== null && !isManager}
+            maxLength={100}
+            className={`${field} font-mono`}
+          />
         </Label>
+        {v.completed_on !== null && isManager && (
+          <Label className="flex flex-col">
+            Filed on
+            <Input type="date" name="completed_on" defaultValue={v.completed_on} required max={today} className={field} />
+          </Label>
+        )}
         <Label className="flex flex-col sm:col-span-2">
           Remarks
           <textarea name="remarks" defaultValue={v.remarks} maxLength={2000} className={`${textareaClass} ${field}`} />
