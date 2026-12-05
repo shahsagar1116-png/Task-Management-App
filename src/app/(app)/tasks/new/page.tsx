@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireSession } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { listComplianceTypes } from "@/lib/compliance-db";
+import { defaultStartPeriod, periodOptions } from "@/lib/compliance";
 import { clientOptions, userOptions } from "../query";
 import { TaskForm } from "./task-form";
 
@@ -28,7 +29,13 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
       <TaskForm
         isManager={session.user.role !== "staff"}
         clients={clients.map((c) => ({ id: c.id, label: c.client_code ? `${c.name} (${c.client_code})` : c.name, staff: c.default_staff_id }))}
-        types={types.map((t) => ({ id: t.id, name: t.name, frequency: t.frequency, annual: t.annual_label }))}
+        types={types.map((t) => ({
+          id: t.id,
+          name: t.name,
+          frequency: t.frequency,
+          periods: t.frequency === "one-time" ? [] : periodOptions(t),
+          defaultPeriod: t.frequency === "one-time" ? "" : defaultStartPeriod(t),
+        }))}
         assignees={active.map((u) => ({ id: u.id, name: u.name }))}
         reviewers={active.filter((u) => u.role !== "staff").map((u) => ({ id: u.id, name: u.name }))}
         initialClient={client ?? ""}

@@ -12,14 +12,6 @@ import { textareaClass } from "../ui";
 
 const field = "mt-1.5 font-normal leading-normal";
 
-const PERIOD_HINT: Record<string, string> = {
-  monthly: "e.g. Nov-2026",
-  quarterly: "e.g. Q3 FY 2026-27",
-  "half-yearly": "e.g. H1 FY 2026-27",
-  FY: "e.g. FY 2026-27",
-  AY: "e.g. AY 2027-28",
-};
-
 export function TaskForm({
   isManager,
   clients,
@@ -30,7 +22,7 @@ export function TaskForm({
 }: {
   isManager: boolean;
   clients: { id: string; label: string; staff: string | null }[];
-  types: { id: string; name: string; frequency: string; annual: string }[];
+  types: { id: string; name: string; frequency: string; periods: string[]; defaultPeriod: string }[];
   assignees: { id: string; name: string }[];
   reviewers: { id: string; name: string }[];
   initialClient: string;
@@ -95,13 +87,19 @@ export function TaskForm({
             {needsPeriod ? (
               <Label className="flex flex-col">
                 Period *
-                <Input
+                <Select
+                  key={t.id}
                   name="period_label"
                   required
-                  defaultValue={v.period_label}
-                  placeholder={PERIOD_HINT[t.frequency === "annual" ? t.annual : t.frequency]}
+                  defaultValue={v.compliance_type_id === t.id && v.period_label ? v.period_label : t.defaultPeriod}
                   className={field}
-                />
+                >
+                  {t.periods.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </Select>
               </Label>
             ) : (
               <div />
