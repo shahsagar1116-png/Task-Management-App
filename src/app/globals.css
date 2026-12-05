@@ -1,15 +1,20 @@
 @import "tailwindcss";
 
+/*
+ * Look and feel. One accent colour (indigo), a soft grey page, white cards.
+ * Change the colours here and every screen follows.
+ */
 :root {
   --background: #ffffff;
-  --foreground: #0f172a;
+  --foreground: #111827;
   --card: #ffffff;
-  --muted: #f1f5f9;
-  --muted-foreground: #64748b;
-  --border: #e2e8f0;
-  --input: #cbd5e1;
-  --ring: #1d4ed8;
-  --primary: #1e3a8a;
+  --page: #f5f6fa;
+  --muted: #f1f3f8;
+  --muted-foreground: #6b7280;
+  --border: #e6e8ef;
+  --input: #d5d9e3;
+  --ring: #6366f1;
+  --primary: #4f46e5;
   --primary-foreground: #ffffff;
   --destructive: #dc2626;
 }
@@ -18,6 +23,7 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
+  --color-page: var(--page);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
@@ -26,6 +32,7 @@
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-destructive: var(--destructive);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 }
 
 * {
@@ -33,7 +40,46 @@
 }
 
 body {
-  background: var(--muted);
+  background: var(--page);
   color: var(--foreground);
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01";
+}
+
+@layer base {
+  h1 {
+    letter-spacing: -0.02em;
+  }
+  h2 {
+    letter-spacing: -0.01em;
+  }
+
+  /* Tables: quiet header row, roomy rows, soft hover. Page classes still win. */
+  thead th {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted-foreground);
+    background: #f8f9fc;
+  }
+  tbody tr {
+    transition: background-color 120ms;
+  }
+  tbody tr:hover {
+    background: #f8f9fd;
+  }
+
+  details > summary {
+    list-style-position: inside;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--primary);
+  }
+
+  ::selection {
+    background: #e0e7ff;
+  }
 }

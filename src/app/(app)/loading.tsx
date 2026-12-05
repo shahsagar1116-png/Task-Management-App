@@ -14,7 +14,7 @@ export default function Loading() {
           <div key={i} className="h-20 animate-pulse rounded-lg border bg-muted/60" />
         ))}
       </div>
-      <div className="flex flex-col gap-2 rounded-lg border bg-card p-4">
+      <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
         {[0, 1, 2, 3, 4, 5].map((i) => (
           <div key={i} className="h-5 animate-pulse rounded bg-muted" style={{ width: `${90 - i * 7}%` }} />
         ))}

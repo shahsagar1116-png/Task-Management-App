@@ -76,7 +76,7 @@ export function TaskTable({
       )}
 
       {picked.size > 0 && (
-        <form action={action} className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3 text-sm shadow-sm">
+        <form action={action} className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3 text-sm shadow-sm">
           {[...picked].map((id) => (
             <input key={id} type="hidden" name="ids" value={id} />
           ))}
@@ -131,7 +131,7 @@ export function TaskTable({
         </form>
       )}
 
-      <div className="overflow-x-auto rounded-lg border bg-card shadow-sm">
+      <div className="overflow-x-auto rounded-xl border bg-card shadow-sm">
         <table className="w-full min-w-[900px] text-left text-sm">
           <thead className="border-b bg-muted/50 text-muted-foreground">
             <tr>

@@ -86,7 +86,7 @@ export default async function TasksPage({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-semibold">{isManager ? "Tasks" : "My tasks"}</h1>
-        <div className="flex rounded-md border bg-card p-0.5 text-sm">
+        <div className="flex rounded-xl border bg-card p-0.5 text-sm">
           {(["list", "board"] as const).map((v) => (
             <Link
               key={v}
@@ -291,7 +291,7 @@ function Board({ rows, today, status }: { rows: TableRow[]; today: string; statu
               <span className="rounded bg-card px-2 text-xs text-muted-foreground">{items.length}</span>
             </div>
             {items.map((r) => (
-              <Link key={r.id} href={`/tasks/${r.id}`} className="flex flex-col gap-1 rounded-md border bg-card p-2 text-sm shadow-sm hover:border-primary">
+              <Link key={r.id} href={`/tasks/${r.id}`} className="flex flex-col gap-1 rounded-xl border bg-card p-2 text-sm shadow-sm hover:border-primary">
                 <span className="font-medium">
                   {r.title} <PriorityBadge priority={r.priority} />
                 </span>

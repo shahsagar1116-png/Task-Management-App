@@ -378,7 +378,7 @@ export default async function TaskPage({
             {canEdit && <CommentForm taskId={t.id} />}
             <ol className="flex flex-col gap-3 text-sm">
               {(activity ?? []).map((a) => (
-                <li key={a.id} className={a.action === "comment" ? "rounded-md bg-muted p-2" : "border-l-2 pl-2"}>
+                <li key={a.id} className={a.action === "comment" ? "rounded-lg bg-muted p-2" : "border-l-2 pl-2"}>
                   <div className="text-xs text-muted-foreground">
                     {formatDate(a.at)} {istTime(a.at)} · <span className="font-medium text-foreground">{a.user_id ? (name.get(a.user_id) ?? "Someone") : "System"}</span>{" "}
                     {ACTION_LABELS[a.action] ?? a.action}

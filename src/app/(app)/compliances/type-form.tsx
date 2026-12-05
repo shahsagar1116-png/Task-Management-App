@@ -9,7 +9,7 @@ import { CATEGORIES, FREQUENCIES, FREQUENCY_LABELS, MONTHS, type TypeInput } fro
 import { saveComplianceType, type TypeFormState } from "./actions";
 
 const textareaClass =
-  "flex min-h-[120px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "flex min-h-[120px] w-full rounded-lg border border-input bg-background px-3 py-2 text-sm shadow-[0_1px_2px_rgba(16,24,40,0.04)] focus-visible:outline-none focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/15";
 const field = "mt-1.5 font-normal leading-normal";
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
@@ -80,7 +80,7 @@ export function TypeForm({ id, initial }: { id?: string; initial: TypeInput }) {
       </div>
 
       {frequency !== "one-time" && (
-        <fieldset className="flex flex-col gap-3 rounded-md border p-4">
+        <fieldset className="flex flex-col gap-3 rounded-lg border p-4">
           <legend className="px-1 text-sm font-medium">Default due date</legend>
           <p className="text-sm text-muted-foreground">
             Counted from the month the period ends. Examples: GSTR-3B for November is due on day <b>20</b>,{" "}
