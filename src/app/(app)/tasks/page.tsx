@@ -97,6 +97,11 @@ export default async function TasksPage({
           <Link href="/tasks/new" className={buttonVariants()}>
             New task
           </Link>
+          {isManager && (
+            <Link href="/tasks/generate" className={buttonVariants({ variant: "outline" })}>
+              Generate tasks
+            </Link>
+          )}
           <a href={taskListUrl({ ...f, page: 1 }, {}, "/tasks/export")} className={buttonVariants({ variant: "outline" })}>
             Export to Excel
           </a>

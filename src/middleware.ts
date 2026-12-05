@@ -2,7 +2,8 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 // Pages anyone can open without signing in.
-const PUBLIC_PATHS = ["/login", "/forgot-password", "/auth/confirm", "/auth/signout"];
+// /api/cron checks its own secret (CRON_SECRET) instead of a login.
+const PUBLIC_PATHS = ["/login", "/forgot-password", "/auth/confirm", "/auth/signout", "/api/cron"];
 
 // Spec Section 9: a session ends 12 hours after the user signed in.
 const MAX_SESSION_SECONDS = 12 * 60 * 60;
