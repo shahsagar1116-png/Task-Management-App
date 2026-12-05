@@ -77,7 +77,7 @@ export function BulkForm({
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-md border">
+      <div className="overflow-x-auto rounded-lg border">
         <table className="w-full min-w-[700px] text-left text-sm">
           <thead className="border-b bg-muted/50 text-muted-foreground">
             <tr>

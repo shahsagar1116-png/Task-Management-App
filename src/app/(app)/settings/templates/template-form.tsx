@@ -58,7 +58,7 @@ export function TemplateForm({ template, sample }: { template?: Template; sample
         />
       </Label>
       {preview && (
-        <div className="rounded-md border bg-muted/50 p-3 text-sm">
+        <div className="rounded-lg border bg-muted/50 p-3 text-sm">
           <p className="mb-1 text-xs text-muted-foreground">Example with a sample client:</p>
           <p className="font-medium">{renderTemplate(subject, sample, language)}</p>
           <p className="mt-2 whitespace-pre-wrap">{renderTemplate(body, sample, language)}</p>

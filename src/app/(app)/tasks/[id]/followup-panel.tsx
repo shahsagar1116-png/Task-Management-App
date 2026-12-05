@@ -172,7 +172,7 @@ export function FollowUpPanel({
       </p>
 
       {showCall && (
-        <div className="flex flex-col gap-2 rounded-md border p-3">
+        <div className="flex flex-col gap-2 rounded-lg border p-3">
           <Label className="flex flex-col">
             What was discussed
             <textarea value={callNote} onChange={(e) => setCallNote(e.target.value)} maxLength={2000} className={`${textareaClass} ${field} min-h-[60px]`} />

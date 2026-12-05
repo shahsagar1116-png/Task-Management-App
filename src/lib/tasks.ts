@@ -23,12 +23,12 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
 
 /** Badge colours for each status. */
 export const TASK_STATUS_STYLES: Record<TaskStatus, string> = {
-  not_started: "bg-slate-100 text-slate-700",
-  waiting_on_client: "bg-purple-100 text-purple-800",
-  in_progress: "bg-blue-100 text-blue-800",
-  ready_for_review: "bg-teal-100 text-teal-800",
-  filed: "bg-green-100 text-green-800",
-  not_applicable: "bg-gray-100 text-gray-500",
+  not_started: "bg-slate-100 text-slate-700 ring-slate-200",
+  waiting_on_client: "bg-violet-50 text-violet-700 ring-violet-200",
+  in_progress: "bg-sky-50 text-sky-700 ring-sky-200",
+  ready_for_review: "bg-amber-50 text-amber-800 ring-amber-200",
+  filed: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  not_applicable: "bg-gray-50 text-gray-500 ring-gray-200",
 };
 
 export function isTaskStatus(v: unknown): v is TaskStatus {

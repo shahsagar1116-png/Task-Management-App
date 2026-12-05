@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MobileCollapse } from "@/components/ui/mobile-collapse";
 import { requireSession } from "@/lib/session";
 import { CLIENT_TYPES, CLIENT_TYPE_LABELS } from "@/lib/clients";
 import { Card, CardContent } from "@/components/ui/card";
@@ -43,6 +44,13 @@ export default async function ClientsPage({
   const firstShown = count === 0 ? 0 : (f.page - 1) * PAGE_SIZE + 1;
   const lastShown = Math.min(count, f.page * PAGE_SIZE);
 
+  const emptyText =
+    f.q || f.type || f.group || f.staff || f.status !== "active"
+      ? "No clients match these filters."
+      : canEdit
+        ? "No clients yet. Add one, or import your client list from Excel."
+        : "No clients yet.";
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -62,6 +70,7 @@ export default async function ClientsPage({
         )}
       </div>
 
+      <MobileCollapse label="Search and filters">
       <Card>
         <CardContent className="pt-6">
           <form method="get" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
@@ -124,11 +133,41 @@ export default async function ClientsPage({
           </form>
         </CardContent>
       </Card>
+      </MobileCollapse>
 
       {deletedNotice && <Alert tone="success">Client archived. Choose “Archived” under Show to bring it back.</Alert>}
       {error && <p className="text-sm text-destructive">Could not load clients: {error}</p>}
 
-      <Card>
+      {/* Phones: one card per client */}
+      <div className="flex flex-col gap-2 sm:hidden">
+        {clients.map((c) => (
+          <Link
+            key={c.id}
+            href={`/clients/${c.id}`}
+            className={cn(
+              "flex flex-col gap-1 rounded-xl border bg-card p-3 text-sm shadow-sm",
+              (!c.active || c.is_deleted) && "text-muted-foreground",
+            )}
+          >
+            <span className="flex items-start justify-between gap-2">
+              <span className="font-medium text-primary">{c.name}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{c.client_code}</span>
+            </span>
+            <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+              {c.type && <span>{CLIENT_TYPE_LABELS[c.type]}</span>}
+              {c.pan && <span className="font-mono">{c.pan}</span>}
+              {c.mobile && <span>{c.mobile}</span>}
+              {c.default_staff_id && <span>{staffName.get(c.default_staff_id)}</span>}
+              {c.is_deleted ? <span>Archived</span> : !c.active && <span>Inactive</span>}
+            </span>
+          </Link>
+        ))}
+        {clients.length === 0 && (
+          <p className="rounded-xl border bg-card px-4 py-8 text-center text-sm text-muted-foreground">{emptyText}</p>
+        )}
+      </div>
+
+      <Card className="hidden sm:block">
         <CardContent className="overflow-x-auto p-0">
           <table className="w-full min-w-[900px] text-left text-sm">
             <thead className="border-b bg-muted/50 text-muted-foreground">
@@ -172,11 +211,7 @@ export default async function ClientsPage({
               {clients.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
-                    {f.q || f.type || f.group || f.staff || f.status !== "active"
-                      ? "No clients match these filters."
-                      : canEdit
-                        ? "No clients yet. Add one, or import your client list from Excel."
-                        : "No clients yet."}
+                    {emptyText}
                   </td>
                 </tr>
               )}

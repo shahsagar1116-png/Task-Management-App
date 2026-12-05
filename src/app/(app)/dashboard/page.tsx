@@ -132,12 +132,12 @@ export default async function DashboardPage({
     });
   }
 
-  const counts: { label: string; value: number; href: string; tone?: string }[] = [
-    { label: "Overdue", value: summary.overdue, href: "/tasks?due=overdue", tone: "text-red-700" },
-    { label: "Due this week", value: summary.due_this_week, href: "/tasks?due=week", tone: "text-amber-700" },
-    { label: "Waiting on client", value: summary.waiting_on_client, href: "/tasks?status=waiting_on_client" },
-    { label: "Ready for review", value: summary.ready_for_review, href: "/tasks?status=ready_for_review" },
-    { label: "Completed this month", value: summary.completed_this_month, href: "/tasks?due=done", tone: "text-green-700" },
+  const counts: { label: string; value: number; href: string; tone?: string; accent: string }[] = [
+    { label: "Overdue", value: summary.overdue, href: "/tasks?due=overdue", tone: "text-red-600", accent: "bg-red-500" },
+    { label: "Due this week", value: summary.due_this_week, href: "/tasks?due=week", tone: "text-amber-600", accent: "bg-amber-400" },
+    { label: "Waiting on client", value: summary.waiting_on_client, href: "/tasks?status=waiting_on_client", accent: "bg-violet-500" },
+    { label: "Ready for review", value: summary.ready_for_review, href: "/tasks?status=ready_for_review", accent: "bg-sky-500" },
+    { label: "Completed this month", value: summary.completed_this_month, href: "/tasks?due=done", tone: "text-emerald-600", accent: "bg-emerald-500" },
   ];
 
   const workload = summary.workload.map((w) => ({
@@ -161,9 +161,15 @@ export default async function DashboardPage({
       {/* D1 + D5 */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {counts.map((c) => (
-          <Link key={c.label} href={c.href} className="rounded-lg border bg-card p-4 shadow-sm hover:border-primary">
-            <div className={cn("text-3xl font-semibold", c.value > 0 && c.tone)}>{c.value}</div>
-            <div className="text-sm text-muted-foreground">{c.label}</div>
+          <Link
+            key={c.label}
+            href={c.href}
+            className="group relative overflow-hidden rounded-xl border bg-card p-4 pl-5 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_1px_3px_rgba(16,24,40,0.06)] transition-all hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"
+          >
+            <span aria-hidden className={cn("absolute inset-y-0 left-0 w-1", c.accent)} />
+            <div className="text-sm font-medium text-muted-foreground">{c.label}</div>
+            <div className={cn("mt-1 text-3xl font-bold tracking-tight", c.value > 0 && c.tone)}>{c.value}</div>
+            <div className="mt-1 text-xs text-slate-400 transition-colors group-hover:text-indigo-600">View tasks →</div>
           </Link>
         ))}
       </div>
@@ -199,7 +205,7 @@ export default async function DashboardPage({
                     <span
                       className={cn(
                         "whitespace-nowrap text-xs",
-                        t.next_follow_up_on < today && "rounded bg-red-100 px-1.5 py-0.5 font-medium text-red-700",
+                        t.next_follow_up_on < today && "rounded-md bg-red-50 px-1.5 py-0.5 font-medium text-red-700 ring-1 ring-inset ring-red-200",
                       )}
                     >
                       {formatDate(t.next_follow_up_on)}
@@ -312,9 +318,9 @@ export default async function DashboardPage({
                     <table className="w-full border-collapse text-xs">
                       <thead>
                         <tr>
-                          <th className="sticky left-0 bg-card px-2 py-1 text-left font-medium">Client</th>
+                          <th className="sticky left-0 bg-card px-2 py-1 text-left font-medium normal-case tracking-normal">Client</th>
                           {grid.periods.map((p) => (
-                            <th key={p} className="whitespace-nowrap px-1 py-1 text-center font-medium">
+                            <th key={p} className="whitespace-nowrap px-1 py-1 text-center font-medium normal-case tracking-normal">
                               {p.replace(` ${fyLabel(fy)}`, "")}
                             </th>
                           ))}
@@ -335,8 +341,8 @@ export default async function DashboardPage({
                                     href={`/tasks/${c.taskId}`}
                                     title={`${TASK_STATUS_LABELS[c.status]}${c.due ? ` · due ${formatDate(c.due)}` : ""}${c.overdue ? " · overdue" : ""}`}
                                     className={cn(
-                                      "block whitespace-nowrap rounded px-1 py-1 font-medium",
-                                      c.overdue ? "bg-red-600 text-white" : TASK_STATUS_STYLES[c.status],
+                                      "block whitespace-nowrap rounded-md px-1 py-1 font-medium ring-1 ring-inset",
+                                      c.overdue ? "bg-red-500 text-white ring-red-500" : TASK_STATUS_STYLES[c.status],
                                     )}
                                   >
                                     {GRID_LABELS[c.status]}
@@ -355,18 +361,18 @@ export default async function DashboardPage({
               )}
               <div className="flex flex-wrap gap-2 text-xs">
                 {TASK_STATUSES.map((s) => (
-                  <span key={s} className={cn("rounded px-2 py-0.5", TASK_STATUS_STYLES[s])}>
+                  <span key={s} className={cn("rounded-full px-2.5 py-0.5 ring-1 ring-inset", TASK_STATUS_STYLES[s])}>
                     {GRID_LABELS[s]} = {TASK_STATUS_LABELS[s]}
                   </span>
                 ))}
-                <span className="rounded bg-red-600 px-2 py-0.5 text-white">Overdue</span>
+                <span className="rounded-full bg-red-500 px-2.5 py-0.5 text-white">Overdue</span>
               </div>
             </>
           )}
         </CardContent>
       </Card>
 
-      <details className="rounded-lg border bg-card p-4 text-sm shadow-sm">
+      <details className="rounded-xl border bg-card p-4 text-sm shadow-sm">
         <summary className="cursor-pointer font-medium">
           What you can do as {ROLE_LABELS[user.role].toLowerCase()}
         </summary>

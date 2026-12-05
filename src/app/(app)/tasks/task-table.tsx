@@ -77,7 +77,7 @@ export function TaskTable({
       )}
 
       {picked.size > 0 && (
-        <form action={action} className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3 text-sm shadow-sm">
+        <form action={action} className="sticky bottom-20 z-10 flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3 text-sm shadow-lg sm:static sm:shadow-sm">
           {[...picked].map((id) => (
             <input key={id} type="hidden" name="ids" value={id} />
           ))}
@@ -132,7 +132,60 @@ export function TaskTable({
         </form>
       )}
 
-      <div className="overflow-x-auto rounded-lg border bg-card shadow-sm">
+      {/* Phones: one card per task */}
+      <div className="flex flex-col gap-2 sm:hidden">
+        {rows.length > 0 && (
+          <label className="flex items-center gap-2 px-1 text-sm text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={allPicked}
+              onChange={() => setPicked(allPicked ? new Set() : new Set(rows.map((r) => r.id)))}
+            />
+            Tick all on this page
+          </label>
+        )}
+        {rows.map((r) => (
+          <div
+            key={r.id}
+            className={cn(
+              "flex gap-3 rounded-xl border bg-card p-3 text-sm shadow-sm",
+              picked.has(r.id) && "border-indigo-200 bg-indigo-50/60",
+            )}
+          >
+            <input
+              type="checkbox"
+              aria-label={`Tick ${r.title}`}
+              checked={picked.has(r.id)}
+              onChange={() => toggle(r.id)}
+              className="mt-1 h-4 w-4 shrink-0"
+            />
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <div className="flex items-start justify-between gap-2">
+                <Link href={`/tasks/${r.id}`} className="font-medium text-primary">
+                  {r.title}
+                </Link>
+                <PriorityBadge priority={r.priority} />
+              </div>
+              {r.client && (
+                <div className="truncate text-muted-foreground">
+                  {r.clientId ? <Link href={`/clients/${r.clientId}`}>{r.client}</Link> : r.client}
+                </div>
+              )}
+              {r.ack && <div className="font-mono text-xs text-muted-foreground">ARN {r.ack}</div>}
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <StatusBadge status={r.status} />
+                <DueDate due={r.due} status={r.status} today={today} />
+                <span className="ml-auto text-muted-foreground">{r.assignee}</span>
+              </div>
+            </div>
+          </div>
+        ))}
+        {rows.length === 0 && (
+          <p className="rounded-xl border bg-card px-4 py-8 text-center text-sm text-muted-foreground">{emptyText}</p>
+        )}
+      </div>
+
+      <div className="hidden overflow-x-auto rounded-xl border bg-card shadow-sm sm:block">
         <table className="w-full min-w-[900px] text-left text-sm">
           <thead className="border-b bg-muted/50 text-muted-foreground">
             <tr>

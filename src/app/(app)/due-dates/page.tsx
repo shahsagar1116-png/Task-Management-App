@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MobileCollapse } from "@/components/ui/mobile-collapse";
 import { requireSession } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { CATEGORIES, defaultFillYears, fyLabel, fyStartYear, todayIst } from "@/lib/compliance";
@@ -99,6 +100,7 @@ export default async function DueDatesPage({ searchParams }: { searchParams: Pro
         </Alert>
       )}
 
+      <MobileCollapse label="Filters">
       <Card>
         <CardContent className="pt-6">
           <form method="get" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -156,6 +158,7 @@ export default async function DueDatesPage({ searchParams }: { searchParams: Pro
           </p>
         </CardContent>
       </Card>
+      </MobileCollapse>
 
       {error && <p className="text-sm text-destructive">Could not load due dates: {error.message}</p>}
 
