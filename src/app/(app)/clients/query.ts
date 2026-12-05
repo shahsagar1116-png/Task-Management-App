@@ -1,6 +1,6 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import { CLIENT_COLUMNS, CLIENT_TYPES, type Client, type ClientType } from "@/lib/clients";
+import { CLIENT_COLUMNS, CLIENT_TYPES, DEFAULT_CODE_FORMAT, type Client, type ClientType, type CodeFormat } from "@/lib/clients";
 import type { Session } from "@/lib/session";
 
 export type ClientFilters = {
@@ -95,4 +95,15 @@ export async function firmGroups(): Promise<string[]> {
     .limit(5000)
     .returns<{ group_name: string }[]>();
   return [...new Set((data ?? []).map((r) => r.group_name))].sort((a, b) => a.localeCompare(b));
+}
+
+/** How new client codes look for this firm (set by the partner under Settings > Firm). */
+export async function firmCodeFormat(): Promise<CodeFormat> {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("firms")
+    .select("client_code_prefix, client_code_digits")
+    .maybeSingle<{ client_code_prefix: string; client_code_digits: number }>();
+  if (!data) return DEFAULT_CODE_FORMAT;
+  return { prefix: data.client_code_prefix, digits: data.client_code_digits };
 }

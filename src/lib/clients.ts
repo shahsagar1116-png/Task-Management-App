@@ -91,7 +91,7 @@ export type CheckResult = {
 // exported file can be edited and imported again.
 
 export const EXCEL_COLUMNS: { key: keyof ClientInput; header: string; width: number; note: string }[] = [
-  { key: "client_code", header: "Client code", width: 12, note: "Optional. Left blank, the app gives the next number (C0001, C0002 ...)." },
+  { key: "client_code", header: "Client code", width: 12, note: "Optional. Left blank, the app gives the next number in your firm's format (e.g. SBS001, SBS002 ...)." },
   { key: "name", header: "Client name", width: 34, note: "Required." },
   { key: "type", header: "Type", width: 12, note: "Individual, HUF, Firm, LLP, Company or Trust. Left blank, the app reads it from the PAN." },
   { key: "pan", header: "PAN", width: 13, note: "10 characters, e.g. ABCPS1234K." },
@@ -347,14 +347,27 @@ export function checkClient(input: ClientInput, staffList: StaffRef[]): CheckRes
   };
 }
 
-/** Next free code like C0042, after the highest existing C-number. */
-export function nextClientCode(existing: (string | null)[]): (() => string) {
+export type CodeFormat = { prefix: string; digits: number };
+export const DEFAULT_CODE_FORMAT: CodeFormat = { prefix: "C", digits: 4 };
+
+/** Example code for a format, e.g. SBS001. */
+export function sampleCode(f: CodeFormat): string {
+  return `${f.prefix}${"1".padStart(f.digits, "0")}`;
+}
+
+/**
+ * Next free code in the firm's format (e.g. SBS042), after the highest
+ * existing code with the same prefix. Codes with another prefix are ignored.
+ */
+export function nextClientCode(existing: (string | null)[], f: CodeFormat = DEFAULT_CODE_FORMAT): () => string {
+  const escaped = f.prefix.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+  const re = new RegExp(`^${escaped}(\\d+)$`, "i");
   let max = 0;
   for (const c of existing) {
-    const m = c && /^C(\d+)$/i.exec(c);
+    const m = c && re.exec(c);
     if (m) max = Math.max(max, Number(m[1]));
   }
-  return () => `C${String(++max).padStart(4, "0")}`;
+  return () => `${f.prefix}${String(++max).padStart(f.digits, "0")}`;
 }
 
 /** Turns a database error about clients into a plain message. */
