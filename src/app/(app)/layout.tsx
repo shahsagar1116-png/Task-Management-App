@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireSession } from "@/lib/session";
 import { ROLE_LABELS } from "@/lib/roles";
 import { Button } from "@/components/ui/button";
+import { NavLink } from "./nav-link";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, firmName } = await requireSession();
@@ -29,9 +30,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             {links
               .filter((l) => l.show)
               .map((l) => (
-                <Link key={l.href} href={l.href} className="text-muted-foreground hover:text-foreground">
-                  {l.label}
-                </Link>
+                <NavLink key={l.href} href={l.href} label={l.label} />
               ))}
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm">

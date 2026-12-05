@@ -51,17 +51,17 @@ export default async function ClientPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ tab?: string; saved?: string }>;
 }) {
-  const session = await requireSession();
-  const role = session.user.role;
-  const { id } = await params;
-  const sp = await searchParams;
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
   const tab: Tab = TABS.some((t) => t.key === sp.tab) ? (sp.tab as Tab) : "profile";
 
   const supabase = await createClient();
-  const [{ data: c }, staff] = await Promise.all([
+  // Login check and queries at the same time; Row Level Security limits the rows.
+  const [session, { data: c }, staff] = await Promise.all([
+    requireSession(),
     supabase.from("clients").select(CLIENT_COLUMNS).eq("id", id).maybeSingle<Client>(),
     firmStaff(),
   ]);
+  const role = session.user.role;
   // Deleted clients are visible to partners only (to restore them).
   if (!c || (c.is_deleted && role !== "partner")) notFound();
 

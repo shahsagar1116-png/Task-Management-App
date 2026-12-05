@@ -167,16 +167,20 @@ export async function saveTaskDetails(_prev: SimpleState, fd: FormData): Promise
 export async function changeStatus(_prev: SimpleState, fd: FormData): Promise<SimpleState> {
   const id = str(fd, "id");
   const to = str(fd, "status");
-  const session = await getSession();
-  if (!session || !UUID.test(id)) return { error: "Please sign in again." };
+  if (!UUID.test(id)) return { error: "Please sign in again." };
   if (!isTaskStatus(to)) return { error: "Choose the new status." };
 
   const supabase = await createClient();
-  const { data: task } = await supabase
-    .from("tasks")
-    .select("status, acknowledgement_no")
-    .eq("id", id)
-    .maybeSingle<{ status: TaskStatus; acknowledgement_no: string | null }>();
+  // Login check and reading the task at the same time (RLS limits the read).
+  const [session, { data: task }] = await Promise.all([
+    getSession(),
+    supabase
+      .from("tasks")
+      .select("status, acknowledgement_no")
+      .eq("id", id)
+      .maybeSingle<{ status: TaskStatus; acknowledgement_no: string | null }>(),
+  ]);
+  if (!session) return { error: "Please sign in again." };
   if (!task) return { error: "This task could not be found." };
   if (!canMove(task.status, to, isManager(session)))
     return {

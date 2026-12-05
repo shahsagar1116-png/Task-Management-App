@@ -19,16 +19,17 @@ export default async function CompliancesPage({
   if (session.user.role === "staff") return <NotAllowed who="a partner or manager" />;
   const sp = await searchParams;
   const supabase = await createClient();
-  const { types, error } = await listComplianceTypes(supabase);
-
-  // How many active clients each compliance is mapped to.
-  const { data: maps } = await supabase
-    .from("client_compliances")
-    .select("compliance_type_id")
-    .eq("is_deleted", false)
-    .eq("active", true)
-    .limit(20000)
-    .returns<{ compliance_type_id: string }[]>();
+  const [{ types, error }, { data: maps }] = await Promise.all([
+    listComplianceTypes(supabase),
+    // How many active clients each compliance is mapped to.
+    supabase
+      .from("client_compliances")
+      .select("compliance_type_id")
+      .eq("is_deleted", false)
+      .eq("active", true)
+      .limit(20000)
+      .returns<{ compliance_type_id: string }[]>(),
+  ]);
   const mapped = new Map<string, number>();
   for (const m of maps ?? []) mapped.set(m.compliance_type_id, (mapped.get(m.compliance_type_id) ?? 0) + 1);
 

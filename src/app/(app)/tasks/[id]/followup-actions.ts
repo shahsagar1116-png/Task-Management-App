@@ -70,14 +70,14 @@ async function log(
 
 /** WhatsApp (logged when the button is clicked, spec F2) or a phone call. */
 export async function logFollowUp(channel: "whatsapp" | "call", input: FollowUpInput): Promise<FollowUpResult> {
-  const session = await getSession();
-  if (!session) return { error: "Please sign in again." };
   const bad = check(input);
   if (bad) return { error: bad };
   if (channel === "call" && !(input.message ?? "").trim() && !(input.clientResponse ?? "").trim())
     return { error: "Write what was discussed on the call." };
 
-  const { supabase, task } = await loadTask(input.taskId);
+  // Login check and task read at the same time (RLS limits the read).
+  const [session, { supabase, task }] = await Promise.all([getSession(), loadTask(input.taskId)]);
+  if (!session) return { error: "Please sign in again." };
   if (!task) return { error: "Task not found." };
   const c = task.clients;
   const sentTo = channel === "whatsapp" ? whatsappNumber(c?.whatsapp_number || c?.mobile) : null;
@@ -88,24 +88,24 @@ export async function logFollowUp(channel: "whatsapp" | "call", input: FollowUpI
 
 /** Sends the message from the firm's email to the client and logs it (spec F3). */
 export async function sendFollowUpEmail(input: FollowUpInput): Promise<FollowUpResult> {
-  const session = await getSession();
-  if (!session) return { error: "Please sign in again." };
   const bad = check(input);
   if (bad) return { error: bad };
   const subject = (input.subject ?? "").trim();
   if (!subject) return { error: "Write the email subject." };
   if (!(input.message ?? "").trim()) return { error: "Write the message." };
 
-  const { supabase, task } = await loadTask(input.taskId);
+  // Login check, task and firm details all at once instead of one after another.
+  // RLS only shows the user their own firm, so no firm id is needed here.
+  const supabaseP = createClient();
+  const [session, { supabase, task }, { data: firm }] = await Promise.all([
+    getSession(),
+    loadTask(input.taskId),
+    supabaseP.then((s) => s.from("firms").select("name, email").limit(1).maybeSingle<{ name: string; email: string | null }>()),
+  ]);
+  if (!session) return { error: "Please sign in again." };
   if (!task) return { error: "Task not found." };
   const to = task.clients?.email?.trim() ?? "";
   if (!isEmail(to)) return { error: "This client has no valid email address. Add it on the client's page." };
-
-  const { data: firm } = await supabase
-    .from("firms")
-    .select("name, email")
-    .eq("id", session.user.firm_id)
-    .maybeSingle<{ name: string; email: string | null }>();
 
   const sent = await sendEmail({
     to,

@@ -32,6 +32,16 @@ export default async function DueDatePage({
   const sp = await searchParams;
   const supabase = await createClient();
 
+  const logP = supabase
+    .from("due_date_changes")
+    .select("id, user_id, field, old_value, new_value, note, at")
+    .eq("due_date_id", id)
+    .order("at", { ascending: false })
+    .limit(200)
+    .returns<
+      { id: string; user_id: string | null; field: string; old_value: string | null; new_value: string | null; note: string | null; at: string }[]
+    >();
+  const staffP = firmStaff();
   const { data: d } = await supabase
     .from("due_dates")
     .select("id, period_label, period_start, period_end, due_date, extended_due_date, notes, compliance_types(name)")
@@ -49,18 +59,7 @@ export default async function DueDatePage({
     }>();
   if (!d) notFound();
 
-  const [{ data: log }, staff] = await Promise.all([
-    supabase
-      .from("due_date_changes")
-      .select("id, user_id, field, old_value, new_value, note, at")
-      .eq("due_date_id", id)
-      .order("at", { ascending: false })
-      .limit(200)
-      .returns<
-        { id: string; user_id: string | null; field: string; old_value: string | null; new_value: string | null; note: string | null; at: string }[]
-      >(),
-    firmStaff(),
-  ]);
+  const [{ data: log }, staff] = await Promise.all([logP, staffP]);
   const staffName = new Map(staff.map((s) => [s.id, s.name]));
   const time = (at: string) =>
     `${formatDate(at)} ${new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }).format(new Date(at))}`;

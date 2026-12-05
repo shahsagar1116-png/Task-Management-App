@@ -4,7 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { GENERATE_DAYS_AHEAD, fillCalendar, generateTasks, listComplianceTypes } from "@/lib/compliance-db";
 import { formatDate } from "@/lib/format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Alert } from "@/components/ui/alert";
 import { NotAllowed } from "../../not-allowed";
 import { generateTasksAction } from "./actions";
@@ -116,9 +117,9 @@ export default async function GenerateTasksPage({ searchParams }: { searchParams
                 </table>
               </div>
               <form action={generateTasksAction}>
-                <Button type="submit">
+                <SubmitButton pendingText="Creating tasks…">
                   {tasks.length === 1 ? "Create 1 task" : `Create ${tasks.length} tasks`}
-                </Button>
+                </SubmitButton>
               </form>
             </>
           )}

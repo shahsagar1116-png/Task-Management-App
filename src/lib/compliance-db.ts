@@ -26,29 +26,31 @@ export async function fillCalendar(
   opts: { firmId: string; types: ComplianceType[]; years?: number[] },
 ): Promise<{ added: number; error: string | null }> {
   const years = opts.years ?? defaultFillYears();
-  let added = 0;
-  for (const t of opts.types) {
-    if (t.is_deleted || t.frequency === "one-time") continue;
-    const rows = years.flatMap((y) => calendarForFy(t, y));
-    if (!rows.length) continue;
-    const { data: existing, error } = await supabase
-      .from("due_dates")
-      .select("period_label")
-      .eq("compliance_type_id", t.id)
-      .eq("is_deleted", false)
-      .in("period_label", rows.map((r) => r.period_label))
-      .returns<{ period_label: string }[]>();
-    if (error) return { added, error: error.message };
-    const have = new Set((existing ?? []).map((r) => r.period_label));
-    const missing = rows
-      .filter((r) => !have.has(r.period_label))
-      .map((r) => ({ ...r, firm_id: opts.firmId, compliance_type_id: t.id }));
-    if (!missing.length) continue;
-    const { error: insErr } = await supabase.from("due_dates").insert(missing);
-    if (insErr) return { added, error: insErr.message };
-    added += missing.length;
-  }
-  return { added, error: null };
+  const wanted = opts.types
+    .filter((t) => !t.is_deleted && t.frequency !== "one-time")
+    .flatMap((t) =>
+      years.flatMap((y) => calendarForFy(t, y)).map((r) => ({ ...r, firm_id: opts.firmId, compliance_type_id: t.id })),
+    );
+  if (!wanted.length) return { added: 0, error: null };
+
+  // One read of what is already there and one insert, instead of two queries per
+  // compliance type one after another (that made "Generate tasks" slow).
+  const typeIds = [...new Set(wanted.map((r) => r.compliance_type_id))];
+  const { data: existing, error } = await supabase
+    .from("due_dates")
+    .select("compliance_type_id, period_label")
+    .eq("is_deleted", false)
+    .in("compliance_type_id", typeIds)
+    .in("period_label", [...new Set(wanted.map((r) => r.period_label))])
+    .limit(20000)
+    .returns<{ compliance_type_id: string; period_label: string }[]>();
+  if (error) return { added: 0, error: error.message };
+  const have = new Set((existing ?? []).map((r) => `${r.compliance_type_id}|${r.period_label}`));
+  const missing = wanted.filter((r) => !have.has(`${r.compliance_type_id}|${r.period_label}`));
+  if (!missing.length) return { added: 0, error: null };
+  const { error: insErr } = await supabase.from("due_dates").insert(missing);
+  if (insErr) return { added: 0, error: insErr.message };
+  return { added: missing.length, error: null };
 }
 
 // ---------- Recurring task engine (Phase 5) ---------------------------------
