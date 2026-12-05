@@ -70,4 +70,7 @@ test("Excel headings and client codes", () => {
   const next = nextClientCode(["C0009", "X12", null, "c0011"]);
   assert.equal(next(), "C0012");
   assert.equal(next(), "C0013");
+  const sbs = nextClientCode(["SBS007", "C0099", "sbs010", "SBSX1"], { prefix: "SBS", digits: 3 });
+  assert.equal(sbs(), "SBS011");
+  assert.equal(nextClientCode([], { prefix: "SBS/", digits: 3 })(), "SBS/001");
 });

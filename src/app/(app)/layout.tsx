@@ -13,6 +13,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/due-dates", label: "Due dates", show: user.role !== "staff" },
     // Hidden for others, and the page and database also refuse them.
     { href: "/settings/users", label: "Users", show: user.role === "partner" },
+    { href: "/settings/firm", label: "Firm settings", show: user.role === "partner" },
   ];
 
   return (

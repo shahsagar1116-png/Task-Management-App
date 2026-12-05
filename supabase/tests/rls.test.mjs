@@ -94,6 +94,10 @@ r = await as(M, `update clients set group_name='Shah Group' where id='${C2}' ret
 r = await as(P, `update clients set is_deleted=true where id='${C2}' returning id`); check("partner soft deletes client", r.rows?.length === 1, r);
 r = await as(P, `update clients set is_deleted=false where id='${C2}' returning id`); check("partner restores client", r.rows?.length === 1, r);
 r = await as(O, `update clients set name='x' where id='${C2}' returning id`); check("other firm cannot edit client", r.rows?.length === 0, r);
+// Client code format (0004)
+r = await as(M, `update firms set client_code_prefix='SBS' returning id`); check("manager cannot change code format", r.rows?.length === 0, r);
+r = await as(P, `update firms set client_code_prefix='SBS', client_code_digits=3 returning client_code_prefix`); check("partner sets code format", r.rows?.[0]?.client_code_prefix === "SBS", r);
+r = await as(P, `update firms set client_code_prefix='sb s'`); check("bad prefix refused", !!r.error, r);
 // Phase 3: compliance types, due-date calendar, mapping
 r = await as(P, `select code, default_due_rule, annual_label, default_checklist from compliance_types where code in ('GSTR3B','ITR','ADHOC') order by code`);
 check("compliance list seeded for the firm", r.rows?.length === 3 && r.rows[1].default_due_rule === "M+1:20" && r.rows[2].annual_label === "AY", r);

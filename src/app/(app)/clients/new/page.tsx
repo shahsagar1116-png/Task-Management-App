@@ -2,14 +2,19 @@ import { requireSession } from "@/lib/session";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NotAllowed } from "../../not-allowed";
 import { ClientForm } from "../client-form";
-import { firmGroups, firmStaff } from "../query";
+import { createClient } from "@/lib/supabase/server";
+import { nextClientCode } from "@/lib/clients";
+import { firmCodeFormat, firmGroups, firmStaff } from "../query";
 
 export const metadata = { title: "Add client" };
 
 export default async function NewClientPage() {
   const session = await requireSession();
   if (session.user.role === "staff") return <NotAllowed who="a partner or manager" />;
-  const [staff, groups] = await Promise.all([firmStaff(), firmGroups()]);
+  const [staff, groups, format] = await Promise.all([firmStaff(), firmGroups(), firmCodeFormat()]);
+  const supabase = await createClient();
+  const { data: codes } = await supabase.from("clients").select("client_code").eq("is_deleted", false).not("client_code", "is", null);
+  const nextCode = nextClientCode((codes ?? []).map((r) => r.client_code), format)();
 
   return (
     <Card>
@@ -17,7 +22,7 @@ export default async function NewClientPage() {
         <CardTitle>Add client</CardTitle>
       </CardHeader>
       <CardContent>
-        <ClientForm initial={{ active: "yes" }} staff={staff.filter((s) => s.active)} groups={groups} />
+        <ClientForm initial={{ active: "yes" }} staff={staff.filter((s) => s.active)} groups={groups} nextCode={nextCode} />
       </CardContent>
     </Card>
   );
