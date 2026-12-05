@@ -1,0 +1,115 @@
+"use client";
+
+import { useActionState } from "react";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/input";
+import { Alert } from "@/components/ui/alert";
+import { saveClientMappings, type MappingFormState } from "../../compliances/actions";
+
+export type MappingRow = {
+  typeId: string;
+  name: string;
+  category: string;
+  frequency: string;
+  on: boolean;
+  staff: string;
+  start: string;
+  end: string;
+  periods: string[];
+};
+
+/** Partners and managers: tick the compliances that apply to this client (M1, M3). */
+export function MappingForm({
+  clientId,
+  rows,
+  staff,
+}: {
+  clientId: string;
+  rows: MappingRow[];
+  staff: { id: string; name: string }[];
+}) {
+  const [state, action, pending] = useActionState<MappingFormState & { n?: number }, FormData>(
+    async (prev, fd) => ({ ...(await saveClientMappings(prev, fd)), n: (prev.n ?? 0) + 1 }),
+    {},
+  );
+  const small = "h-8 min-w-[130px] text-xs";
+
+  return (
+    <form action={action} className="flex flex-col gap-4">
+      <input type="hidden" name="client_id" value={clientId} />
+      {state.errors && (
+        <Alert tone="error">
+          <ul className="list-disc pl-5">
+            {state.errors.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        </Alert>
+      )}
+      {state.saved !== undefined && !state.errors && (
+        <Alert tone="success">{state.saved ? `Saved ${state.saved} change(s).` : "No changes to save."}</Alert>
+      )}
+      <p className="text-sm text-muted-foreground">
+        Tick each compliance that applies to this client, choose who does it and the first period. Tasks are
+        created from the start period onwards (and stop after the end period, if one is set).
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[760px] text-left text-sm">
+          <thead className="border-b text-muted-foreground">
+            <tr>
+              <th className="w-10 py-2 pr-2 font-medium">Applies</th>
+              <th className="py-2 pr-4 font-medium">Compliance</th>
+              <th className="py-2 pr-4 font-medium">Frequency</th>
+              <th className="py-2 pr-4 font-medium">Assigned to</th>
+              <th className="py-2 pr-4 font-medium">From period</th>
+              <th className="py-2 font-medium">To period (optional)</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {rows.map((r) => (
+              <tr key={`${r.typeId}-${state.n ?? 0}`}>
+                <td className="py-2 pr-2">
+                  <input type="checkbox" name={`on_${r.typeId}`} defaultChecked={r.on} aria-label={r.name} />
+                </td>
+                <td className="py-2 pr-4">
+                  {r.name} <span className="text-xs text-muted-foreground">{r.category}</span>
+                </td>
+                <td className="py-2 pr-4 capitalize">{r.frequency}</td>
+                <td className="py-2 pr-4">
+                  <Select name={`staff_${r.typeId}`} defaultValue={r.staff} className={small}>
+                    <option value="">— nobody —</option>
+                    {staff.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </Select>
+                </td>
+                <td className="py-2 pr-4">
+                  <Select name={`start_${r.typeId}`} defaultValue={r.start} className={small}>
+                    {r.periods.map((p) => (
+                      <option key={p}>{p}</option>
+                    ))}
+                  </Select>
+                </td>
+                <td className="py-2">
+                  <Select name={`end_${r.typeId}`} defaultValue={r.end} className={small}>
+                    <option value="">— no end —</option>
+                    {r.periods.map((p) => (
+                      <option key={p}>{p}</option>
+                    ))}
+                  </Select>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <Button type="submit" disabled={pending}>
+          {pending ? "Saving…" : "Save compliances"}
+        </Button>
+      </div>
+    </form>
+  );
+}

@@ -9,7 +9,7 @@
     "lint": "eslint",
     "test:db": "node supabase/tests/rls.test.mjs",
     "typecheck": "tsc --noEmit",
-    "test:unit": "node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/clients.test.mjs"
+    "test:unit": "node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/*.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

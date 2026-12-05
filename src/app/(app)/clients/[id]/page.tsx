@@ -11,6 +11,9 @@ import { Alert } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { firmStaff } from "../query";
 import { DeleteClientButton } from "./delete-button";
+import { MappingForm, type MappingRow } from "./mapping-form";
+import { defaultStartPeriod, periodOptions } from "@/lib/compliance";
+import { listComplianceTypes } from "@/lib/compliance-db";
 
 export const metadata = { title: "Client" };
 
@@ -105,7 +108,16 @@ export default async function ClientPage({
       <Card>
         <CardContent className="pt-6">
           {tab === "profile" && <Profile c={c} staffName={staffName} />}
-          {tab === "compliances" && <Compliances clientId={c.id} staffName={staffName} />}
+          {tab === "compliances" &&
+            (role !== "staff" && !c.is_deleted ? (
+              <EditCompliances
+                clientId={c.id}
+                defaultStaff={c.default_staff_id}
+                staff={staff.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name }))}
+              />
+            ) : (
+              <Compliances clientId={c.id} staffName={staffName} />
+            ))}
           {(tab === "open" || tab === "completed") && (
             <Tasks clientId={c.id} closed={tab === "completed"} staffName={staffName} isStaff={role === "staff"} />
           )}
@@ -146,6 +158,55 @@ function Profile({ c, staffName }: { c: Client; staffName: Map<string, string> }
   );
 }
 
+async function EditCompliances({
+  clientId,
+  defaultStaff,
+  staff,
+}: {
+  clientId: string;
+  defaultStaff: string | null;
+  staff: { id: string; name: string }[];
+}) {
+  const supabase = await createClient();
+  const [{ types }, { data: maps }] = await Promise.all([
+    listComplianceTypes(supabase),
+    supabase
+      .from("client_compliances")
+      .select("compliance_type_id, assigned_to, start_period, end_period, active")
+      .eq("client_id", clientId)
+      .eq("is_deleted", false)
+      .returns<
+        { compliance_type_id: string; assigned_to: string | null; start_period: string | null; end_period: string | null; active: boolean }[]
+      >(),
+  ]);
+  if (!types.length) return <Empty>No compliance types yet. Run the Phase 3 database update first.</Empty>;
+  const byType = new Map((maps ?? []).map((m) => [m.compliance_type_id, m]));
+  const rows: MappingRow[] = types
+    .filter((t) => t.frequency !== "one-time")
+    .map((t) => {
+      const m = byType.get(t.id);
+      const periods = periodOptions(t);
+      const start = m?.start_period ?? defaultStartPeriod(t);
+      return {
+        typeId: t.id,
+        name: t.name,
+        category: t.category,
+        frequency: t.frequency,
+        on: !!m?.active,
+        staff: m ? (m.assigned_to ?? "") : (defaultStaff ?? ""),
+        start,
+        end: m?.end_period ?? "",
+        // Keep an older saved period selectable even if it is outside the usual range.
+        periods: [start, m?.end_period].some((p) => p && !periods.includes(p))
+          ? [...new Set([start, ...(m?.end_period ? [m.end_period] : []), ...periods])]
+          : periods,
+      };
+    })
+    // Ticked ones first, then by category.
+    .sort((a, b) => Number(b.on) - Number(a.on));
+  return <MappingForm clientId={clientId} rows={rows} staff={staff} />;
+}
+
 async function Compliances({ clientId, staffName }: { clientId: string; staffName: Map<string, string> }) {
   const supabase = await createClient();
   const { data } = await supabase
@@ -153,6 +214,7 @@ async function Compliances({ clientId, staffName }: { clientId: string; staffNam
     .select("id, assigned_to, start_period, end_period, active, compliance_types(code, name, frequency)")
     .eq("client_id", clientId)
     .eq("is_deleted", false)
+    .eq("active", true)
     .returns<
       {
         id: string;
@@ -163,7 +225,7 @@ async function Compliances({ clientId, staffName }: { clientId: string; staffNam
         compliance_types: { code: string; name: string; frequency: string } | null;
       }[]
     >();
-  if (!data?.length) return <Empty>No compliances mapped yet. Compliance mapping arrives in Phase 3.</Empty>;
+  if (!data?.length) return <Empty>No compliances mapped yet.</Empty>;
   return (
     <table className="w-full text-left text-sm">
       <thead className="border-b text-muted-foreground">

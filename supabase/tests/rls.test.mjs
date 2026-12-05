@@ -74,7 +74,7 @@ r = await as(S, `select * from task_activity where task_id='${T2}'`); check("sta
 r = await as(S, `insert into task_activity (task_id, user_id, action, comment) values ('${T1}','${S}','comment','hi') returning id`); check("staff comments own task", r.rows?.length === 1, r);
 r = await as(S, `insert into task_activity (task_id, user_id, action, new_value) values ('${T1}','${S}','status_change','filed')`); check("staff cannot forge activity", !!r.error, r);
 r = await as(S, `select public.bootstrap_partner('s@x.com','x','Firm A')`); check("staff cannot run bootstrap", !!r.error, r);
-r = await as(M, `insert into compliance_types (code,name,category,frequency) values ('GSTR3B','GSTR-3B','GST','monthly') returning id`); const CT = r.rows?.[0]?.id; check("manager adds compliance type", !!CT, r);
+r = await as(M, `insert into compliance_types (code,name,category,frequency) values ('TESTCT','Test type','GST','monthly') returning id`); const CT = r.rows?.[0]?.id; check("manager adds compliance type", !!CT, r);
 r = await as(M, `insert into tasks (client_id, compliance_type_id, period_label, title) values ('${C}','${CT}','Nov-2026','a'),('${C}','${CT}','Nov-2026','b')`); check("unique task per period", !!r.error && /unique|duplicate/.test(r.error), r);
 r = await as(S, `insert into follow_ups (task_id, client_id, channel, sent_by) values ('${T1}','${C}','whatsapp','${S}') returning id`); check("staff logs follow-up on own task", r.rows?.length === 1, r);
 r = await as(S, `insert into follow_ups (task_id, client_id, channel, sent_by) values ('${T2}','${C}','whatsapp','${S}')`); check("staff cannot log on others' task", !!r.error, r);
@@ -98,6 +98,42 @@ r = await as(O, `update clients set name='x' where id='${C2}' returning id`); ch
 r = await as(M, `update firms set client_code_prefix='SBS' returning id`); check("manager cannot change code format", r.rows?.length === 0, r);
 r = await as(P, `update firms set client_code_prefix='SBS', client_code_digits=3 returning client_code_prefix`); check("partner sets code format", r.rows?.[0]?.client_code_prefix === "SBS", r);
 r = await as(P, `update firms set client_code_prefix='sb s'`); check("bad prefix refused", !!r.error, r);
+// Phase 3: compliance types, due-date calendar, mapping
+r = await as(P, `select code, default_due_rule, annual_label, default_checklist from compliance_types where code in ('GSTR3B','ITR','ADHOC') order by code`);
+check("compliance list seeded for the firm", r.rows?.length === 3 && r.rows[1].default_due_rule === "M+1:20" && r.rows[2].annual_label === "AY", r);
+check("GSTR-3B checklist seeded", r.rows?.[1]?.default_checklist.includes("Bank statement"), r);
+r = await as(O, `select count(*)::int n from compliance_types`); check("other firm has its own list", r.rows?.[0].n === 17, r);
+r = await as(S, `insert into compliance_types (code,name,category,frequency) values ('NEWX','x','GST','monthly')`); check("staff cannot add compliance type", !!r.error, r);
+r = await as(M, `insert into compliance_types (code,name,category,frequency) values ('bad code','x','GST','monthly')`); check("bad compliance code refused", !!r.error, r);
+r = await as(S, `select public.seed_compliance_types('${firmA}')`); check("staff cannot run seed", !!r.error, r);
+const G3B = (await as(M, `select id from compliance_types where code='GSTR3B'`)).rows[0].id;
+r = await as(S, `insert into due_dates (compliance_type_id, period_label, due_date) values ('${G3B}','Nov-2026','2026-12-20')`); check("staff cannot add due date", !!r.error, r);
+r = await as(M, `insert into due_dates (compliance_type_id, period_label, period_start, period_end, due_date) values ('${G3B}','Nov-2026','2026-11-01','2026-11-30','2026-12-20') returning id`);
+const DD = r.rows?.[0]?.id; check("manager adds due date", !!DD, r);
+r = await as(M, `insert into due_dates (compliance_type_id, period_label, due_date) values ('${G3B}','Nov-2026','2026-12-21')`); check("one due date per compliance + period", !!r.error, r);
+// Mapping
+r = await as(S, `insert into client_compliances (client_id, compliance_type_id, assigned_to, start_period) values ('${C}','${G3B}','${S}','Nov-2026')`); check("staff cannot map compliance", !!r.error, r);
+r = await as(M, `insert into client_compliances (client_id, compliance_type_id, assigned_to, start_period) values ('${C}','${G3B}','${S}','Nov-2026'),('${C2}','${G3B}','${S}','Nov-2026') returning id`); check("manager maps compliance to clients", r.rows?.length === 2, r);
+r = await as(M, `insert into client_compliances (client_id, compliance_type_id) values ('${C}','${G3B}')`); check("no duplicate mapping", !!r.error, r);
+r = await as(S, `select count(*)::int n from client_compliances`); check("staff can read mappings", r.rows?.[0].n === 2, r);
+// Extension updates open tasks
+await as(M, `insert into tasks (client_id, compliance_type_id, period_label, title, assigned_to, due_date) values
+  ('${C}','${G3B}','Nov-2026','GSTR-3B – Nov-2026','${S}','2026-12-20'),
+  ('${C2}','${G3B}','Nov-2026','GSTR-3B – Nov-2026','${S}','2026-12-20')`);
+const filedT = (await as(M, `select id from tasks where client_id='${C2}' and period_label='Nov-2026'`)).rows[0].id;
+await as(M, `update tasks set status='filed' where id='${filedT}'`);
+r = await as(S, `select public.save_due_date('${DD}','2026-12-20','2026-12-27','CBIC notification 99/2026') n`); check("staff cannot extend", !!r.error, r);
+r = await as(M, `select public.save_due_date('${DD}','2026-12-20','2026-12-27','CBIC notification 99/2026') n`); check("extension reports 1 open task changed", r.rows?.[0]?.n === 1, r);
+r = await as(M, `select client_id, due_date::text d from tasks where compliance_type_id='${G3B}' and period_label='Nov-2026' order by client_id='${C}' desc`);
+check("open task moved to extended date", r.rows?.[0]?.d === "2026-12-27", r);
+check("filed task left alone", r.rows?.[1]?.d === "2026-12-20", r);
+r = await as(M, `select action, old_value, new_value from task_activity where action='due_date_change' and new_value='2026-12-27'`); check("task due-date change in activity log", r.rows?.length === 1, r);
+r = await as(M, `select field, old_value::text o, new_value::text n, note, user_id from due_date_changes where due_date_id='${DD}' order by at, field`);
+check("due-date changes logged (who, old, new, note)", r.rows?.length === 2 && r.rows[1].field === "extended_due_date" && r.rows[1].n === "2026-12-27" && r.rows[1].user_id === M && r.rows[1].note.includes("CBIC"), r);
+r = await as(M, `select public.save_due_date('${DD}','2026-12-20','2026-12-27','again') n`); check("saving again changes nothing", r.rows?.[0]?.n === 0, r);
+r = await as(S, `select count(*)::int n from due_date_changes`); check("staff cannot read date log", r.rows?.[0].n === 0, r);
+r = await as(M, `insert into due_date_changes (firm_id, due_date_id, field) values ('${firmA}','${DD}','due_date')`); check("date log cannot be forged", !!r.error, r);
+r = await as(O, `select public.save_due_date('${DD}','2026-12-20',null,null) n`); check("other firm cannot change our dates", !!r.error, r);
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);
 r = await as(S2, `select count(*)::int n from users`); check("inactive user sees nothing", r.rows?.[0].n === 0, r);
