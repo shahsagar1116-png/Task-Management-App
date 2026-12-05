@@ -268,6 +268,45 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   await as(M, `update clients set email=null where id='${C}'`);
   rows = await due("2099-01-01"); check("no reminder without client email", !rows.some((x) => x.task_id === FU), rows);
 }
+// Phase 8: in-app notices and the 8 AM email digest
+{
+  const N = (await as(M, `insert into tasks (client_id, title, assigned_to, reviewer_id) values ('${C}','Notice task','${S}','${M}') returning id`)).rows[0].id;
+  r = await as(S, `select kind, task_id, actor_id, message from notifications where task_id='${N}'`);
+  check("staff told when manager assigns a task", r.rows?.length === 1 && r.rows[0].kind === "assigned" && r.rows[0].actor_id === M && r.rows[0].message.includes("Notice task"), r);
+  r = await as(S2, `select count(*)::int n from notifications where task_id='${N}'`); check("others don't see the notice", r.rows?.[0].n === 0, r);
+  r = await as(M, `select count(*)::int n from notifications where task_id='${N}'`); check("manager doesn't see staff's notice", r.rows?.[0].n === 0, r);
+  const own = (await as(S, `insert into tasks (client_id, title, assigned_to) values ('${C}','Own task','${S}') returning id`)).rows[0].id;
+  r = await as(S, `select count(*)::int n from notifications where task_id='${own}'`); check("no notice for assigning yourself", r.rows?.[0].n === 0, r);
+  await as(S, `update tasks set status='in_progress' where id='${N}'`);
+  await as(S, `update tasks set status='ready_for_review' where id='${N}'`);
+  r = await as(M, `select kind from notifications where task_id='${N}'`); check("reviewer told when ready for review", r.rows?.length === 1 && r.rows[0].kind === "review", r);
+  await as(M, `update tasks set status='in_progress' where id='${N}'`);
+  r = await as(S, `select kind from notifications where task_id='${N}' order by created_at`); check("staff told when sent back", r.rows?.some((x) => x.kind === "sent_back"), r);
+  await as(M, `update tasks set assigned_to='${S2}' where id='${N}'`);
+  r = await as(S2, `select kind from notifications where task_id='${N}'`); check("new assignee told on reassign", r.rows?.length === 1 && r.rows[0].kind === "assigned", r);
+  r = await as(S, `insert into notifications (firm_id, user_id, kind, message) values ('${firmA}','${S}','assigned','x')`); check("users cannot write notices", !!r.error, r);
+  r = await as(S, `update notifications set message='x' where user_id='${S}'`); check("users cannot change notice text", !!r.error, r);
+  r = await as(S, `update notifications set read_at=now() where task_id='${N}' returning id`); check("staff marks own notice read", r.rows?.length >= 1, r);
+  r = await as(S2, `update notifications set read_at=now() where user_id='${S}' returning id`); check("cannot mark others' notices", r.rows?.length === 0, r);
+  await q(`select set_config('request.jwt.claim.sub','',false)`);
+  const sys = (await q(`insert into tasks (firm_id, client_id, title, assigned_to, source) values ('${firmA}','${C}','System task','${S}','recurring') returning id`)).rows[0].id;
+  r = await q(`select count(*)::int n from notifications where task_id='${sys}'`); check("daily job's tasks make no notices", r.rows[0].n === 0, r);
+  // morning digest
+  r = await as(P, `select public.morning_digest('${firmA}')`); check("users cannot run morning digest", !!r.error, r);
+  const dg = (await q(`select public.morning_digest('${firmA}', '2027-01-25') d`)).rows[0].d;
+  const want = (await q(`select count(*)::int n from tasks where firm_id='${firmA}' and not is_deleted and status in ('not_started','waiting_on_client','in_progress','ready_for_review') and due_date <= '2027-02-01'`)).rows[0].n;
+  check("digest lists open tasks due within 7 days or overdue", dg.tasks.length === want && want > 0, { n: dg.tasks.length, want });
+  const sum = (await as(M, `select public.dashboard_summary('2027-01-25') s`)).rows[0].s;
+  check("digest counts match the dashboard", ["overdue", "due_this_week", "waiting_on_client", "ready_for_review", "completed_this_month", "follow_ups_today"].every((k) => dg.counts[k] === sum[k]), { c: dg.counts, sum });
+  check("digest lists active users with email", dg.users.length === 4 && dg.users.every((u) => u.email), dg.users);
+  const dgB = (await q(`select public.morning_digest((select id from firms where name='Firm B'), '2027-01-25') d`)).rows[0].d;
+  check("digest is per firm", dgB.tasks.length === 0 && dgB.users.length === 1, dgB);
+  await q(`insert into morning_email_log (firm_id, user_id, kind, sent_for) values ('${firmA}','${S}','staff','2027-01-25')`);
+  r = await q(`insert into morning_email_log (firm_id, user_id, kind, sent_for) values ('${firmA}','${S}','staff','2027-01-25') on conflict do nothing returning id`);
+  check("one morning email per person per day", r.rows.length === 0, r);
+  r = await as(S, `select count(*)::int n from morning_email_log`); check("staff cannot read email log", r.rows?.[0].n === 0, r);
+  r = await as(P, `select count(*)::int n from morning_email_log`); check("partner reads email log", r.rows?.[0].n === 1, r);
+}
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);
 r = await as(S2, `select count(*)::int n from users`); check("inactive user sees nothing", r.rows?.[0].n === 0, r);

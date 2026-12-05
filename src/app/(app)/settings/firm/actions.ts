@@ -4,6 +4,11 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSession } from "@/lib/session";
 import { sampleCode } from "@/lib/clients";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { todayIst } from "@/lib/compliance";
+import { sendMorningEmails } from "@/lib/morning-send";
+import { siteOrigin } from "@/lib/origin";
+import { emailTestMode } from "@/lib/email";
 
 export type CodeFormatState = { error?: string; message?: string };
 
@@ -65,4 +70,43 @@ export async function saveReminderSettings(_prev: ReminderState, formData: FormD
       ? `Saved. Every morning, clients of tasks waiting on them get an email reminder when there has been no follow-up for ${days} day${days === 1 ? "" : "s"}.`
       : "Saved. Automatic reminders are off.",
   };
+}
+
+export type MorningState = { error?: string; message?: string };
+
+/** Partner only: turn the 8 AM emails (spec N1, N2) on or off. */
+export async function saveMorningSettings(_prev: MorningState, formData: FormData): Promise<MorningState> {
+  const session = await getSession();
+  if (session?.user.role !== "partner") return { error: "Only a partner can change firm settings." };
+  const enabled = formData.get("enabled") === "on";
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("firms")
+    .update({ morning_emails_enabled: enabled })
+    .eq("id", session.user.firm_id)
+    .select("id");
+  if (error) return { error: `Could not save: ${error.message}` };
+  if (!data?.length) return { error: "Could not save. Has the database update (0011) been run?" };
+  revalidatePath("/settings/firm");
+  return { message: enabled ? "Saved. The 8 AM emails are on." : "Saved. The 8 AM emails are off." };
+}
+
+/** Partner only: send today's 8 AM emails for this firm right now (for testing). */
+export async function sendMorningNow(): Promise<MorningState> {
+  const session = await getSession();
+  if (session?.user.role !== "partner") return { error: "Only a partner can do this." };
+  // Role checked above; the secret-key client is needed to read every person's tasks.
+  const result = await sendMorningEmails(createAdminClient(), {
+    today: todayIst(),
+    appUrl: await siteOrigin(),
+    firmId: session.user.firm_id,
+    force: true,
+  });
+  if (result.error) return { error: `Could not send: ${result.error}` };
+  const test = emailTestMode();
+  const where = test ? ` (test mode: all went to ${test})` : "";
+  if (!result.sent && !result.failed) return { message: "Nothing to send: no one has an email address." };
+  return result.failed
+    ? { error: `${result.sent} sent, ${result.failed} could not be sent${where}.` }
+    : { message: `${result.sent} email${result.sent === 1 ? "" : "s"} sent${where}.` };
 }

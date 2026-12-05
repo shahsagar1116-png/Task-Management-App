@@ -3,9 +3,10 @@ import { requireSession } from "@/lib/session";
 import { ROLE_LABELS } from "@/lib/roles";
 import { Button } from "@/components/ui/button";
 import { NavLink } from "./nav-link";
+import { unreadNoticeCount } from "@/lib/notifications";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { user, firmName } = await requireSession();
+  const [{ user, firmName }, unread] = await Promise.all([requireSession(), unreadNoticeCount()]);
 
   const links = [
     { href: "/dashboard", label: "Dashboard", show: true },
@@ -34,6 +35,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               ))}
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm">
+            <Link
+              href="/notifications"
+              className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+              title={unread ? `${unread} new notice${unread === 1 ? "" : "s"}` : "Notices"}
+            >
+              Notices
+              {unread > 0 && (
+                <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-medium leading-none text-white">
+                  {unread > 99 ? "99+" : unread}
+                </span>
+              )}
+            </Link>
             <span>
               {user.name}{" "}
               <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">
