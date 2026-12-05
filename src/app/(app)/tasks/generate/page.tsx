@@ -56,7 +56,7 @@ export default async function GenerateTasksPage({ searchParams }: { searchParams
       <p className="text-sm text-muted-foreground">
         For every client compliance that is ticked and active, the app creates a task for each period due in the next{" "}
         {GENERATE_DAYS_AHEAD} days, with the assignee from the mapping, the due date from the calendar and the document
-        checklist. It runs by itself every morning at about 7 AM. A task that already exists (or was deleted) is never
+        checklist. It runs by itself every morning at about 7 AM. A task that already exists (or was archived) is never
         created again.
       </p>
 
