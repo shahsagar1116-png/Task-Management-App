@@ -11,7 +11,9 @@ export type TaskFilters = {
   client: string; // client id or ""
   compliance: string; // compliance type id, "adhoc", or ""
   period: string;
-  due: "" | "overdue" | "week" | "soon";
+  // overdue / week / soon: open tasks by due date. followup: waiting on client
+  // with the next follow-up today or earlier. done: completed this month.
+  due: "" | "overdue" | "week" | "soon" | "followup" | "done";
   deleted: boolean; // partner only: deleted tasks, to restore them
   view: "list" | "board";
   page: number;
@@ -40,6 +42,7 @@ export const TASK_LIST_COLUMNS =
   "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, assigned_to, reviewer_id, client_id, compliance_type_id, source, next_follow_up_on, is_deleted, clients(name, client_code)";
 
 export const PAGE_SIZE = 100;
+export const DUE_FILTERS = ["overdue", "week", "soon", "followup", "done"] as const;
 export const BOARD_LIMIT = 500;
 
 type Params = Record<string, string | string[] | undefined>;
@@ -58,7 +61,7 @@ export function parseFilters(params: Params, session: Session): TaskFilters {
     client: UUID.test(one(params.client)) ? one(params.client) : "",
     compliance: compliance === "adhoc" || UUID.test(compliance) ? compliance : "",
     period: one(params.period).trim().slice(0, 30),
-    due: due === "overdue" || due === "week" || due === "soon" ? due : "",
+    due: (DUE_FILTERS as readonly string[]).includes(due) ? (due as TaskFilters["due"]) : "",
     deleted: one(params.deleted) === "1" && session.user.role === "partner",
     view: one(params.view) === "board" ? "board" : "list",
     page: Math.max(1, Number.parseInt(one(params.page), 10) || 1),
@@ -93,7 +96,10 @@ export async function findTasks(f: TaskFilters, opts: { all?: boolean; limit?: n
   const today = todayIst();
   const build = () => {
     let q = supabase.from("tasks").select(TASK_LIST_COLUMNS, { count: "exact" }).eq("is_deleted", f.deleted);
-    if (f.status === "open") q = q.in("status", OPEN_STATUSES);
+    // "followup" and "done" pick their own status, so the status box is ignored.
+    const ownStatus = f.due === "followup" || f.due === "done";
+    if (ownStatus) q = q.eq("status", f.due === "done" ? "filed" : "waiting_on_client");
+    else if (f.status === "open") q = q.in("status", OPEN_STATUSES);
     else if (f.status === "closed") q = q.in("status", CLOSED_STATUSES);
     else if (f.status !== "all") q = q.eq("status", f.status);
     if (f.staff === "none") q = q.is("assigned_to", null);
@@ -102,7 +108,9 @@ export async function findTasks(f: TaskFilters, opts: { all?: boolean; limit?: n
     if (f.compliance === "adhoc") q = q.is("compliance_type_id", null);
     else if (f.compliance) q = q.eq("compliance_type_id", f.compliance);
     if (f.period) q = q.ilike("period_label", f.period.replace(/[%_\\]/g, "\\$&"));
-    if (f.due) {
+    if (f.due === "followup") q = q.lte("next_follow_up_on", today);
+    else if (f.due === "done") q = q.gte("completed_on", `${today.slice(0, 8)}01`).lte("completed_on", today);
+    else if (f.due) {
       // Due filters only make sense for open work.
       q = q.in("status", OPEN_STATUSES);
       if (f.due === "overdue") q = q.lt("due_date", today);
