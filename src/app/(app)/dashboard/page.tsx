@@ -10,6 +10,8 @@ const PERMISSIONS: { action: string; allowed: Record<Role, string> }[] = [
   { action: "Add, edit, import clients", allowed: { partner: "Yes", manager: "Yes", staff: "No" } },
   { action: "Edit compliance mapping and due dates", allowed: { partner: "Yes", manager: "Yes", staff: "No" } },
   { action: "See tasks", allowed: { partner: "All", manager: "All", staff: "Own tasks only" } },
+  { action: "Create and assign tasks", allowed: { partner: "Yes", manager: "Yes", staff: "Own tasks only" } },
+  { action: "Change task status", allowed: { partner: "Yes", manager: "Yes", staff: "Own tasks, up to Ready for review" } },
   { action: "Mark task Filed / Completed", allowed: { partner: "Yes", manager: "Yes", staff: "No" } },
   { action: "Delete clients or tasks", allowed: { partner: "Yes (soft delete)", manager: "No", staff: "No" } },
 ];
@@ -21,8 +23,8 @@ export default async function DashboardPage() {
       <div>
         <h1 className="text-2xl font-semibold">Welcome, {user.name}</h1>
         <p className="text-sm text-muted-foreground">
-          You are signed in as {ROLE_LABELS[user.role].toLowerCase()}. Open Clients from the menu
-          above. Tasks and the dashboard counts arrive in the next phases.
+          You are signed in as {ROLE_LABELS[user.role].toLowerCase()}. Open Tasks or Clients from the
+          menu above. Dashboard counts arrive in Phase 6.
         </p>
       </div>
       <Card>

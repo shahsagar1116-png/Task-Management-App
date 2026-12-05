@@ -29,11 +29,13 @@ export type ComplianceType = {
   default_due_rule: string | null;
   default_checklist: string[];
   annual_label: AnnualLabel;
+  /** Filing a task of this type needs an acknowledgement number (returns, not payments). */
+  requires_ack: boolean;
   is_deleted: boolean;
 };
 
 export const COMPLIANCE_TYPE_COLUMNS =
-  "id, code, name, category, frequency, default_due_rule, default_checklist, annual_label, is_deleted";
+  "id, code, name, category, frequency, default_due_rule, default_checklist, annual_label, requires_ack, is_deleted";
 
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 const MONTH_NAMES = [
@@ -296,6 +298,7 @@ export type TypeInput = {
   exc_months?: string;
   skip_quarter_end?: string; // "on" or ""
   checklist?: string; // one document per line
+  requires_ack?: string; // "on" or ""
 };
 
 export function typeToInput(t: ComplianceType): TypeInput {
@@ -313,6 +316,7 @@ export function typeToInput(t: ComplianceType): TypeInput {
     exc_months: r?.exception ? String(r.exception.months) : "",
     skip_quarter_end: r?.skipQuarterEnd ? "on" : "",
     checklist: t.default_checklist.join("\n"),
+    requires_ack: t.requires_ack ? "on" : "",
   };
 }
 
@@ -374,6 +378,7 @@ export function checkTypeInput(v: TypeInput): {
       annual_label: v.annual_label === "AY" ? "AY" : "FY",
       default_due_rule: rule,
       default_checklist: checklist,
+      requires_ack: v.requires_ack === "on",
     },
     errors,
   };

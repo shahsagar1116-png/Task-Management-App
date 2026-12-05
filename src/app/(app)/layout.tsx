@@ -8,6 +8,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const links = [
     { href: "/dashboard", label: "Dashboard", show: true },
+    { href: "/tasks", label: user.role === "staff" ? "My tasks" : "Tasks", show: true },
     { href: "/clients", label: "Clients", show: true },
     { href: "/compliances", label: "Compliances", show: user.role !== "staff" },
     { href: "/due-dates", label: "Due dates", show: user.role !== "staff" },

@@ -1,4 +1,6 @@
-// Task statuses (spec Section 7). Phase 4 builds the full workflow on these.
+// Task statuses and workflow (spec Section 7). The database enforces the same
+// rules (0006_phase4_tasks.sql); these copies let the screens offer only the
+// moves a person is allowed to make and explain why.
 
 export const TASK_STATUSES = [
   "not_started",
@@ -19,5 +21,96 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   not_applicable: "Not applicable",
 };
 
+/** Badge colours for each status. */
+export const TASK_STATUS_STYLES: Record<TaskStatus, string> = {
+  not_started: "bg-slate-100 text-slate-700",
+  waiting_on_client: "bg-purple-100 text-purple-800",
+  in_progress: "bg-blue-100 text-blue-800",
+  ready_for_review: "bg-teal-100 text-teal-800",
+  filed: "bg-green-100 text-green-800",
+  not_applicable: "bg-gray-100 text-gray-500",
+};
+
+export function isTaskStatus(v: unknown): v is TaskStatus {
+  return typeof v === "string" && (TASK_STATUSES as readonly string[]).includes(v);
+}
+
 /** Statuses that close a task. */
 export const CLOSED_STATUSES: TaskStatus[] = ["filed", "not_applicable"];
+export const OPEN_STATUSES: TaskStatus[] = ["not_started", "waiting_on_client", "in_progress", "ready_for_review"];
+export const isClosed = (s: TaskStatus) => CLOSED_STATUSES.includes(s);
+
+export const PRIORITIES = ["low", "normal", "high"] as const;
+export type Priority = (typeof PRIORITIES)[number];
+export const PRIORITY_LABELS: Record<Priority, string> = { low: "Low", normal: "Normal", high: "High" };
+export const isPriority = (v: unknown): v is Priority => typeof v === "string" && (PRIORITIES as readonly string[]).includes(v);
+
+const STAFF_MOVES: [TaskStatus, TaskStatus][] = [
+  ["not_started", "in_progress"],
+  ["not_started", "waiting_on_client"],
+  ["in_progress", "waiting_on_client"],
+  ["waiting_on_client", "in_progress"],
+  ["in_progress", "ready_for_review"],
+  ["ready_for_review", "in_progress"],
+];
+
+/** Can someone with this role move a task from one status to another? */
+export function canMove(from: TaskStatus, to: TaskStatus, isManager: boolean): boolean {
+  if (from === to) return false;
+  if (STAFF_MOVES.some(([a, b]) => a === from && b === to)) return true;
+  if (!isManager) return false;
+  if (from === "ready_for_review" && to === "filed") return true;
+  if (to === "not_applicable" && !isClosed(from)) return true;
+  // Reopen a task closed by mistake.
+  if (isClosed(from) && to === "in_progress") return true;
+  return false;
+}
+
+/** The statuses a task can be moved to next, in workflow order. */
+export function nextStatuses(from: TaskStatus, isManager: boolean): TaskStatus[] {
+  return TASK_STATUSES.filter((to) => canMove(from, to, isManager));
+}
+
+// ---------- Due dates -------------------------------------------------------
+
+const DAY = 86_400_000;
+export function addDays(iso: string, n: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  return new Date(d.getTime() + n * DAY).toISOString().slice(0, 10);
+}
+
+/** Sunday of the week (Monday to Sunday) that holds this date. */
+export function endOfWeek(iso: string): string {
+  const dow = new Date(`${iso}T00:00:00Z`).getUTCDay(); // 0 = Sunday
+  return addDays(iso, dow === 0 ? 0 : 7 - dow);
+}
+
+export type DueTone = "overdue" | "soon" | null;
+
+/**
+ * Overdue (red) when today is past the due date and the task is still open;
+ * due within 3 days (amber) otherwise (spec T6, Section 7).
+ */
+export function dueTone(due: string | null, status: TaskStatus, today: string): DueTone {
+  if (!due || isClosed(status)) return null;
+  if (due < today) return "overdue";
+  if (due <= addDays(today, 3)) return "soon";
+  return null;
+}
+
+/** "GSTR-3B – Nov-2026": the compliance name without the bracket note, then the period. */
+export function taskTitle(complianceName: string, periodLabel: string): string {
+  const name = complianceName.replace(/\s*\(.*?\)\s*/g, " ").trim();
+  return `${name} – ${periodLabel}`;
+}
+
+/** Turns a database error into a sentence for the screen. */
+export function taskDbError(message: string): string {
+  if (/tasks_client_compliance_period_uniq|duplicate key/i.test(message))
+    return "This client already has a task for this compliance and period.";
+  const m = /cannot move from (\w+) to (\w+)/.exec(message);
+  if (m && isTaskStatus(m[1]) && isTaskStatus(m[2]))
+    return `A task cannot move from “${TASK_STATUS_LABELS[m[1]]}” to “${TASK_STATUS_LABELS[m[2]]}”.`;
+  if (/row-level security/i.test(message)) return "You are not allowed to make this change.";
+  return message;
+}

@@ -1,0 +1,197 @@
+"use client";
+
+import Link from "next/link";
+import { useActionState, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input, Select } from "@/components/ui/input";
+import { Alert } from "@/components/ui/alert";
+import { cn } from "@/lib/utils";
+import { TASK_STATUSES, TASK_STATUS_LABELS, type Priority, type TaskStatus } from "@/lib/tasks";
+import { bulkUpdate, type BulkState } from "./actions";
+import { DueDate, PriorityBadge, StatusBadge } from "./ui";
+
+export type TableRow = {
+  id: string;
+  title: string;
+  client: string;
+  clientId: string | null;
+  period: string;
+  status: TaskStatus;
+  priority: Priority;
+  due: string | null;
+  assignee: string;
+  deleted: boolean;
+};
+
+export function TaskTable({
+  rows,
+  today,
+  isManager,
+  users,
+  emptyText,
+}: {
+  rows: TableRow[];
+  today: string;
+  isManager: boolean;
+  users: { id: string; name: string }[];
+  emptyText: string;
+}) {
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [op, setOp] = useState(isManager ? "reassign" : "status");
+  const [status, setStatus] = useState<string>("");
+  const [state, action, pending] = useActionState<BulkState, FormData>(async (prev, fd) => {
+    const r = await bulkUpdate(prev, fd);
+    if (!r.error) setPicked(new Set());
+    return r;
+  }, {});
+
+  const allPicked = rows.length > 0 && rows.every((r) => picked.has(r.id));
+  const toggle = (id: string) =>
+    setPicked((p) => {
+      const n = new Set(p);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const bulkStatuses = TASK_STATUSES.filter((s) => isManager || !["filed", "not_applicable"].includes(s));
+
+  return (
+    <div className="flex flex-col gap-3">
+      {state.error && <Alert tone="error">{state.error}</Alert>}
+      {state.ok && (
+        <Alert tone={state.failures ? "info" : "success"}>
+          {state.ok}
+          {state.failures && (
+            <>
+              {" "}
+              {state.failures.length} could not be changed:
+              <ul className="mt-1 list-disc pl-5">
+                {state.failures.slice(0, 20).map((f) => (
+                  <li key={f}>{f}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </Alert>
+      )}
+
+      {picked.size > 0 && (
+        <form action={action} className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3 text-sm shadow-sm">
+          {[...picked].map((id) => (
+            <input key={id} type="hidden" name="ids" value={id} />
+          ))}
+          <span className="font-medium">{picked.size} ticked:</span>
+          <Select name="op" value={op} onChange={(e) => setOp(e.target.value)} className="w-auto">
+            {isManager && <option value="reassign">Reassign to</option>}
+            <option value="status">Change status to</option>
+            {isManager && <option value="due">Change due date to</option>}
+          </Select>
+          {op === "reassign" && (
+            <Select name="assigned_to" required className="w-auto" defaultValue="">
+              <option value="" disabled>
+                Choose a person
+              </option>
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </Select>
+          )}
+          {op === "status" && (
+            <>
+              <Select name="status" required className="w-auto" value={status} onChange={(e) => setStatus(e.target.value)}>
+                <option value="" disabled>
+                  Choose a status
+                </option>
+                {bulkStatuses.map((s) => (
+                  <option key={s} value={s}>
+                    {TASK_STATUS_LABELS[s]}
+                  </option>
+                ))}
+              </Select>
+              {status === "waiting_on_client" && (
+                <label className="flex items-center gap-2">
+                  Next follow-up
+                  <Input type="date" name="next_follow_up_on" required min={today} className="w-auto" />
+                </label>
+              )}
+              {status === "not_applicable" && (
+                <Input name="status_reason" required placeholder="Reason" maxLength={500} className="w-60" />
+              )}
+            </>
+          )}
+          {op === "due" && <Input type="date" name="due_date" required className="w-auto" />}
+          <Button type="submit" size="sm" disabled={pending}>
+            {pending ? "Applying…" : "Apply"}
+          </Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setPicked(new Set())}>
+            Clear ticks
+          </Button>
+        </form>
+      )}
+
+      <div className="overflow-x-auto rounded-lg border bg-card shadow-sm">
+        <table className="w-full min-w-[900px] text-left text-sm">
+          <thead className="border-b bg-muted/50 text-muted-foreground">
+            <tr>
+              <th className="w-10 px-3 py-2">
+                <input
+                  type="checkbox"
+                  aria-label="Tick all on this page"
+                  checked={allPicked}
+                  onChange={() => setPicked(allPicked ? new Set() : new Set(rows.map((r) => r.id)))}
+                />
+              </th>
+              <th className="px-3 py-2 font-medium">Task</th>
+              <th className="px-3 py-2 font-medium">Client</th>
+              <th className="px-3 py-2 font-medium">Period</th>
+              <th className="px-3 py-2 font-medium">Status</th>
+              <th className="px-3 py-2 font-medium">Due date</th>
+              <th className="px-3 py-2 font-medium">Assigned to</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {rows.map((r) => (
+              <tr key={r.id} className={cn("hover:bg-muted/40", picked.has(r.id) && "bg-blue-50")}>
+                <td className="px-3 py-2">
+                  <input type="checkbox" aria-label={`Tick ${r.title}`} checked={picked.has(r.id)} onChange={() => toggle(r.id)} />
+                </td>
+                <td className="px-3 py-2">
+                  <Link href={`/tasks/${r.id}`} className="font-medium text-primary hover:underline">
+                    {r.title}
+                  </Link>{" "}
+                  <PriorityBadge priority={r.priority} />
+                </td>
+                <td className="px-3 py-2">
+                  {r.clientId ? (
+                    <Link href={`/clients/${r.clientId}`} className="hover:underline">
+                      {r.client}
+                    </Link>
+                  ) : (
+                    r.client
+                  )}
+                </td>
+                <td className="px-3 py-2 whitespace-nowrap">{r.period}</td>
+                <td className="px-3 py-2">
+                  <StatusBadge status={r.status} />
+                </td>
+                <td className="px-3 py-2">
+                  <DueDate due={r.due} status={r.status} today={today} />
+                </td>
+                <td className="px-3 py-2">{r.assignee}</td>
+              </tr>
+            ))}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
+                  {emptyText}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

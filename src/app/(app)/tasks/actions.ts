@@ -1,0 +1,361 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import { getSession, type Session } from "@/lib/session";
+import { COMPLIANCE_TYPE_COLUMNS, parsePeriodLabel, periodKindFor, todayIst, type ComplianceType } from "@/lib/compliance";
+import {
+  TASK_STATUS_LABELS,
+  canMove,
+  isPriority,
+  isTaskStatus,
+  taskDbError,
+  taskTitle,
+  type TaskStatus,
+} from "@/lib/tasks";
+
+const UUID = /^[0-9a-f-]{36}$/i;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const str = (fd: FormData, k: string, max = 500) => String(fd.get(k) ?? "").trim().slice(0, max);
+const isManager = (s: Session) => s.user.role === "partner" || s.user.role === "manager";
+
+// ---------- Create a task (T3) -----------------------------------------------
+
+export type TaskInput = {
+  client_id?: string;
+  compliance_type_id?: string;
+  period_label?: string;
+  title?: string;
+  assigned_to?: string;
+  reviewer_id?: string;
+  due_date?: string;
+  priority?: string;
+  remarks?: string;
+};
+export type CreateState = { errors?: string[]; values?: TaskInput };
+
+const INPUT_FIELDS: (keyof TaskInput)[] = [
+  "client_id", "compliance_type_id", "period_label", "title", "assigned_to", "reviewer_id", "due_date", "priority", "remarks",
+];
+
+export async function createTask(_prev: CreateState, fd: FormData): Promise<CreateState> {
+  const v: TaskInput = {};
+  for (const k of INPUT_FIELDS) v[k] = str(fd, k, k === "remarks" ? 2000 : 200);
+  const session = await getSession();
+  if (!session) return { errors: ["Please sign in again."], values: v };
+  // Staff create tasks for themselves only.
+  if (!isManager(session)) v.assigned_to = session.user.id;
+
+  const errors: string[] = [];
+  if (!UUID.test(v.client_id ?? "")) errors.push("Choose the client.");
+  if (v.assigned_to && !UUID.test(v.assigned_to)) errors.push("Choose who the task is assigned to.");
+  if (v.reviewer_id && !UUID.test(v.reviewer_id)) errors.push("Choose a reviewer from the list.");
+  if (v.due_date && !DATE.test(v.due_date)) errors.push("The due date is not a valid date.");
+  const priority = isPriority(v.priority) ? v.priority : "normal";
+
+  const supabase = await createClient();
+  let type: ComplianceType | null = null;
+  let period: string | null = null;
+  if (v.compliance_type_id) {
+    if (!UUID.test(v.compliance_type_id)) errors.push("Choose a compliance from the list.");
+    else {
+      const { data } = await supabase
+        .from("compliance_types")
+        .select(COMPLIANCE_TYPE_COLUMNS)
+        .eq("id", v.compliance_type_id)
+        .eq("is_deleted", false)
+        .maybeSingle<ComplianceType>();
+      type = data;
+      if (!type) errors.push("That compliance could not be found.");
+    }
+  }
+  if (type && type.frequency !== "one-time") {
+    const p = parsePeriodLabel(v.period_label ?? "");
+    const kind = periodKindFor(type.frequency, type.annual_label);
+    if (!p) errors.push("Enter the period, for example Nov-2026, Q3 FY 2026-27 or FY 2026-27.");
+    else if (p.kind !== kind) errors.push(`${type.name} needs a ${kind === "FY" || kind === "AY" ? `${kind} year` : kind} period.`);
+    else period = p.label;
+  } else if (v.period_label) {
+    period = v.period_label;
+  }
+
+  let title = v.title ?? "";
+  if (!title && type && period) title = taskTitle(type.name, period);
+  if (!title) errors.push("Enter a title for the task.");
+  if (errors.length) return { errors, values: v };
+
+  // Due date from the calendar when left blank.
+  let due = v.due_date || null;
+  if (!due && type && period) {
+    const { data } = await supabase
+      .from("due_dates")
+      .select("due_date, extended_due_date")
+      .eq("compliance_type_id", type.id)
+      .eq("period_label", period)
+      .eq("is_deleted", false)
+      .maybeSingle<{ due_date: string; extended_due_date: string | null }>();
+    due = data ? (data.extended_due_date ?? data.due_date) : null;
+  }
+
+  const { data, error } = await supabase
+    .from("tasks")
+    .insert({
+      firm_id: session.user.firm_id,
+      client_id: v.client_id,
+      compliance_type_id: type?.id ?? null,
+      period_label: period,
+      title,
+      assigned_to: v.assigned_to || null,
+      reviewer_id: v.reviewer_id || null,
+      due_date: due,
+      priority,
+      remarks: v.remarks || null,
+      source: "manual",
+    })
+    .select("id")
+    .single<{ id: string }>();
+  if (error) return { errors: [taskDbError(error.message)], values: v };
+
+  revalidatePath("/tasks");
+  redirect(`/tasks/${data.id}?created=1`);
+}
+
+// ---------- Edit task details -------------------------------------------------
+
+export type SimpleState = { error?: string; ok?: string; n?: number };
+
+export async function saveTaskDetails(_prev: SimpleState, fd: FormData): Promise<SimpleState> {
+  const id = str(fd, "id");
+  const session = await getSession();
+  if (!session || !UUID.test(id)) return { error: "Please sign in again." };
+
+  const title = str(fd, "title", 200);
+  const due = str(fd, "due_date");
+  const priority = str(fd, "priority");
+  if (!title) return { error: "The title cannot be blank." };
+  if (due && !DATE.test(due)) return { error: "The due date is not a valid date." };
+
+  const changes: Record<string, unknown> = {
+    title,
+    due_date: due || null,
+    priority: isPriority(priority) ? priority : "normal",
+    remarks: str(fd, "remarks", 2000) || null,
+    acknowledgement_no: str(fd, "acknowledgement_no", 100) || null,
+  };
+  if (isManager(session)) {
+    const assignee = str(fd, "assigned_to");
+    const reviewer = str(fd, "reviewer_id");
+    changes.assigned_to = UUID.test(assignee) ? assignee : null;
+    changes.reviewer_id = UUID.test(reviewer) ? reviewer : null;
+  }
+  if (fd.has("next_follow_up_on")) {
+    const next = str(fd, "next_follow_up_on");
+    changes.next_follow_up_on = DATE.test(next) ? next : null;
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("tasks").update(changes).eq("id", id).select("id");
+  if (error) return { error: taskDbError(error.message) };
+  if (!data?.length) return { error: "You are not allowed to change this task." };
+  revalidatePath(`/tasks/${id}`);
+  return { ok: "Saved." };
+}
+
+// ---------- Change status (Section 7) ------------------------------------------
+
+export async function changeStatus(_prev: SimpleState, fd: FormData): Promise<SimpleState> {
+  const id = str(fd, "id");
+  const to = str(fd, "status");
+  const session = await getSession();
+  if (!session || !UUID.test(id)) return { error: "Please sign in again." };
+  if (!isTaskStatus(to)) return { error: "Choose the new status." };
+
+  const supabase = await createClient();
+  const { data: task } = await supabase
+    .from("tasks")
+    .select("status, acknowledgement_no")
+    .eq("id", id)
+    .maybeSingle<{ status: TaskStatus; acknowledgement_no: string | null }>();
+  if (!task) return { error: "This task could not be found." };
+  if (!canMove(task.status, to, isManager(session)))
+    return {
+      error: `You cannot move this task from “${TASK_STATUS_LABELS[task.status]}” to “${TASK_STATUS_LABELS[to]}”.`,
+    };
+
+  const changes: Record<string, unknown> = { status: to };
+  if (to === "waiting_on_client") {
+    const next = str(fd, "next_follow_up_on");
+    if (!DATE.test(next)) return { error: "Enter the next follow-up date." };
+    if (next < todayIst()) return { error: "The next follow-up date cannot be in the past." };
+    changes.next_follow_up_on = next;
+  }
+  if (to === "not_applicable") {
+    const reason = str(fd, "status_reason");
+    if (!reason) return { error: "Enter the reason why this task is not applicable." };
+    changes.status_reason = reason;
+  }
+  if (to === "filed") {
+    const ack = str(fd, "acknowledgement_no", 100);
+    if (ack) changes.acknowledgement_no = ack;
+  }
+
+  const { data, error } = await supabase.from("tasks").update(changes).eq("id", id).select("id");
+  if (error) return { error: taskDbError(error.message) };
+  if (!data?.length) return { error: "You are not allowed to change this task." };
+
+  const comment = str(fd, "comment", 2000);
+  if (comment) await addCommentRow(id, session, comment);
+
+  revalidatePath(`/tasks/${id}`);
+  revalidatePath("/tasks");
+  return { ok: `Status changed to “${TASK_STATUS_LABELS[to]}”.` };
+}
+
+// ---------- Comments ----------------------------------------------------------
+
+async function addCommentRow(taskId: string, session: Session, comment: string) {
+  const supabase = await createClient();
+  return supabase.from("task_activity").insert({
+    firm_id: session.user.firm_id,
+    task_id: taskId,
+    user_id: session.user.id,
+    action: "comment",
+    comment,
+  });
+}
+
+export async function addComment(_prev: SimpleState, fd: FormData): Promise<SimpleState> {
+  const id = str(fd, "id");
+  const comment = str(fd, "comment", 2000);
+  const session = await getSession();
+  if (!session || !UUID.test(id)) return { error: "Please sign in again." };
+  if (!comment) return { error: "Write a comment first." };
+  const { error } = await addCommentRow(id, session, comment);
+  if (error) return { error: taskDbError(error.message) };
+  revalidatePath(`/tasks/${id}`);
+  return { ok: "Comment added.", n: (_prev.n ?? 0) + 1 };
+}
+
+// ---------- Document checklist -------------------------------------------------
+
+export async function toggleDocument(fd: FormData): Promise<void> {
+  const id = str(fd, "doc_id");
+  const taskId = str(fd, "task_id");
+  if (!UUID.test(id) || !UUID.test(taskId)) return;
+  const supabase = await createClient();
+  await supabase.from("task_documents").update({ received: fd.get("received") === "true" }).eq("id", id);
+  revalidatePath(`/tasks/${taskId}`);
+}
+
+export async function removeDocument(fd: FormData): Promise<void> {
+  const id = str(fd, "doc_id");
+  const taskId = str(fd, "task_id");
+  if (!UUID.test(id) || !UUID.test(taskId)) return;
+  const session = await getSession();
+  // Removing is a delete, so it is for a partner (the database checks this too).
+  if (session?.user.role !== "partner") return;
+  const supabase = await createClient();
+  await supabase.from("task_documents").update({ is_deleted: true }).eq("id", id);
+  revalidatePath(`/tasks/${taskId}`);
+}
+
+export async function addDocument(_prev: SimpleState, fd: FormData): Promise<SimpleState> {
+  const taskId = str(fd, "task_id");
+  const name = str(fd, "document_name", 200);
+  const session = await getSession();
+  if (!session || !UUID.test(taskId)) return { error: "Please sign in again." };
+  if (!name) return { error: "Enter the document name." };
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("task_documents")
+    .insert({ firm_id: session.user.firm_id, task_id: taskId, document_name: name });
+  if (error) return { error: taskDbError(error.message) };
+  revalidatePath(`/tasks/${taskId}`);
+  return { ok: "Added.", n: (_prev.n ?? 0) + 1 };
+}
+
+// ---------- Delete / restore (partner) -----------------------------------------
+
+export async function setTaskDeleted(fd: FormData): Promise<void> {
+  const id = str(fd, "id");
+  const deleted = fd.get("deleted") === "true";
+  const session = await getSession();
+  if (!session || session.user.role !== "partner" || !UUID.test(id)) redirect("/tasks");
+  const supabase = await createClient();
+  await supabase.from("tasks").update({ is_deleted: deleted }).eq("id", id);
+  revalidatePath("/tasks");
+  redirect(deleted ? "/tasks?removed=1" : `/tasks/${id}`);
+}
+
+// ---------- Bulk actions (T5) ---------------------------------------------------
+
+export type BulkState = { error?: string; ok?: string; failures?: string[]; n?: number };
+
+export async function bulkUpdate(prev: BulkState, fd: FormData): Promise<BulkState> {
+  const n = (prev.n ?? 0) + 1;
+  const session = await getSession();
+  if (!session) return { error: "Please sign in again.", n };
+  const ids = [...new Set(fd.getAll("ids").map(String).filter((i) => UUID.test(i)))].slice(0, 500);
+  const op = str(fd, "op");
+  if (!ids.length) return { error: "Tick at least one task first.", n };
+
+  const changes: Record<string, unknown> = {};
+  let target: TaskStatus | null = null;
+  if (op === "reassign" || op === "due") {
+    if (!isManager(session)) return { error: "Only a partner or manager can reassign tasks or change due dates.", n };
+    if (op === "reassign") {
+      const to = str(fd, "assigned_to");
+      if (!UUID.test(to)) return { error: "Choose who to assign the tasks to.", n };
+      changes.assigned_to = to;
+    } else {
+      const due = str(fd, "due_date");
+      if (!DATE.test(due)) return { error: "Choose the new due date.", n };
+      changes.due_date = due;
+    }
+  } else if (op === "status") {
+    const to = str(fd, "status");
+    if (!isTaskStatus(to)) return { error: "Choose the new status.", n };
+    target = to;
+    changes.status = to;
+    if (to === "waiting_on_client") {
+      const next = str(fd, "next_follow_up_on");
+      if (!DATE.test(next)) return { error: "Enter the next follow-up date for “Waiting on client”.", n };
+      changes.next_follow_up_on = next;
+    }
+    if (to === "not_applicable") {
+      const reason = str(fd, "status_reason");
+      if (!reason) return { error: "Enter the reason for “Not applicable”.", n };
+      changes.status_reason = reason;
+    }
+  } else {
+    return { error: "Choose what to change.", n };
+  }
+
+  const supabase = await createClient();
+  const { data: rows } = await supabase
+    .from("tasks")
+    .select("id, title, status")
+    .in("id", ids)
+    .returns<{ id: string; title: string; status: TaskStatus }[]>();
+  const failures: string[] = [];
+  let done = 0;
+  for (const t of rows ?? []) {
+    if (target && t.status === target) continue;
+    if (target && !canMove(t.status, target, isManager(session))) {
+      failures.push(`${t.title}: cannot move from “${TASK_STATUS_LABELS[t.status]}” to “${TASK_STATUS_LABELS[target]}”.`);
+      continue;
+    }
+    const { data, error } = await supabase.from("tasks").update(changes).eq("id", t.id).select("id");
+    if (error) failures.push(`${t.title}: ${taskDbError(error.message)}`);
+    else if (!data?.length) failures.push(`${t.title}: you are not allowed to change this task.`);
+    else done++;
+  }
+
+  revalidatePath("/tasks");
+  return {
+    ok: `${done} task${done === 1 ? "" : "s"} updated.`,
+    failures: failures.length ? failures : undefined,
+    n,
+  };
+}
