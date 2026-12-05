@@ -21,8 +21,8 @@ export default async function DashboardPage() {
       <div>
         <h1 className="text-2xl font-semibold">Welcome, {user.name}</h1>
         <p className="text-sm text-muted-foreground">
-          You are signed in as {ROLE_LABELS[user.role].toLowerCase()}. Clients, tasks and the
-          dashboard counts arrive in the next phases.
+          You are signed in as {ROLE_LABELS[user.role].toLowerCase()}. Open Clients from the menu
+          above. Tasks and the dashboard counts arrive in the next phases.
         </p>
       </div>
       <Card>

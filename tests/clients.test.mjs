@@ -1,0 +1,73 @@
+// Unit tests for client checks (PAN, GSTIN, mobile, Excel headings).
+// Run with: npm run test:unit
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { checkClient, gstinCheckChar, isValidGstin, matchHeader, nextClientCode, normalizeMobile } from "../src/lib/clients.ts";
+
+const staff = [
+  { id: "u1", name: "Vidhi", email: "vidhi@firm.in" },
+  { id: "u2", name: "Raj", email: "raj1@firm.in" },
+  { id: "u3", name: "Raj", email: "raj2@firm.in" },
+];
+const g = (first14) => first14 + gstinCheckChar(first14);
+
+test("GSTIN check digit", () => {
+  // Published example GSTIN with a known check digit.
+  assert.equal(isValidGstin("27AAPFU0939F1ZV"), true);
+  assert.equal(isValidGstin("27AAPFU0939F1ZW"), false);
+  assert.equal(isValidGstin("27AAPFU0939F1Z"), false);
+});
+
+test("good client passes and is cleaned up", () => {
+  const r = checkClient(
+    { name: "  Shah  Traders ", pan: "aaafs1234k", gstins: `${g("24AAAFS1234K1Z").toLowerCase()}, ${g("27AAAFS1234K1Z")}`, mobile: "+91 98250 12345", staff: "vidhi@firm.in" },
+    staff,
+  );
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.record.name, "Shah Traders");
+  assert.equal(r.record.pan, "AAAFS1234K");
+  assert.equal(r.record.gstins.length, 2);
+  assert.equal(r.record.type, "firm"); // read from the PAN
+  assert.equal(r.record.mobile, "9825012345");
+  assert.equal(r.record.whatsapp_number, "9825012345"); // defaults to mobile
+  assert.equal(r.record.default_staff_id, "u1");
+  assert.equal(r.record.active, true);
+});
+
+test("bad PAN and GSTIN give row errors", () => {
+  const r = checkClient({ name: "X", pan: "ABCDE1234", gstins: "24ABCDE1234F1Z" }, staff);
+  assert.equal(r.errors.length, 2);
+  assert.match(r.errors[0], /PAN/);
+  assert.match(r.errors[1], /GSTIN/);
+  const typo = checkClient({ name: "X", gstins: "27AAPFU0939F1ZW" }, staff);
+  assert.match(typo.errors[0], /wrong last character/);
+});
+
+test("missing name, unknown staff, ambiguous staff, bad type", () => {
+  assert.match(checkClient({}, staff).errors[0], /name is missing/);
+  assert.match(checkClient({ name: "X", staff: "Nobody" }, staff).errors[0], /not a user/);
+  assert.match(checkClient({ name: "X", staff: "raj" }, staff).errors[0], /More than one/);
+  assert.match(checkClient({ name: "X", type: "Club" }, staff).errors[0], /not known/);
+  assert.equal(checkClient({ name: "X", type: "Pvt Ltd" }, staff).record.type, "company");
+});
+
+test("warnings do not block saving", () => {
+  const r = checkClient({ name: "X", type: "Company", pan: "AAAFS1234K", gstins: g("24AAAPS9999K1Z") }, staff);
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.warnings.length, 2);
+});
+
+test("mobile numbers", () => {
+  assert.equal(normalizeMobile("09825012345"), "9825012345");
+  assert.equal(normalizeMobile("919825012345"), "9825012345");
+  assert.equal(normalizeMobile("12345"), null);
+});
+
+test("Excel headings and client codes", () => {
+  assert.equal(matchHeader("Client name*"), "name");
+  assert.equal(matchHeader("GST No."), "gstins");
+  assert.equal(matchHeader("Something else"), null);
+  const next = nextClientCode(["C0009", "X12", null, "c0011"]);
+  assert.equal(next(), "C0012");
+  assert.equal(next(), "C0013");
+});

@@ -1,0 +1,98 @@
+import "server-only";
+import { createClient } from "@/lib/supabase/server";
+import { CLIENT_COLUMNS, CLIENT_TYPES, type Client, type ClientType } from "@/lib/clients";
+import type { Session } from "@/lib/session";
+
+export type ClientFilters = {
+  q: string;
+  type: ClientType | "";
+  group: string;
+  staff: string; // user id, "none" for unassigned, or ""
+  status: "active" | "inactive" | "all" | "deleted";
+  page: number;
+};
+
+export const PAGE_SIZE = 100;
+
+type Params = Record<string, string | string[] | undefined>;
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+
+export function parseFilters(params: Params, session: Session): ClientFilters {
+  const type = one(params.type);
+  const status = one(params.status);
+  return {
+    q: one(params.q).trim().slice(0, 100),
+    type: (CLIENT_TYPES as readonly string[]).includes(type) ? (type as ClientType) : "",
+    group: one(params.group).trim(),
+    staff: one(params.staff),
+    // Only a partner sees deleted clients (to restore them).
+    status:
+      status === "inactive" || status === "all" || (status === "deleted" && session.user.role === "partner")
+        ? status
+        : "active",
+    page: Math.max(1, Number.parseInt(one(params.page), 10) || 1),
+  };
+}
+
+/** Clients matching the filters. Row Level Security limits them to the user's firm. */
+/** Clients matching the filters. Row Level Security limits them to the user's firm. */
+export async function findClients(f: ClientFilters, opts: { all?: boolean } = {}) {
+  const supabase = await createClient();
+  const build = () => {
+    let query = supabase.from("clients").select(CLIENT_COLUMNS, { count: "exact" });
+    query = query.eq("is_deleted", f.status === "deleted");
+    if (f.status === "active") query = query.eq("active", true);
+    if (f.status === "inactive") query = query.eq("active", false);
+    if (f.type) query = query.eq("type", f.type);
+    if (f.group) query = query.eq("group_name", f.group);
+    if (f.staff === "none") query = query.is("default_staff_id", null);
+    else if (/^[0-9a-f-]{36}$/i.test(f.staff)) query = query.eq("default_staff_id", f.staff);
+    if (f.q) {
+      // search_text holds name, code, PAN, GSTINs and group in lower case.
+      const words = f.q.toLowerCase().replace(/[%_*\\]/g, " ").split(/\s+/).filter(Boolean);
+      for (const w of words) query = query.ilike("search_text", `%${w}%`);
+    }
+    return query.order("name").order("id");
+  };
+
+  if (opts.all) {
+    // Export: read everything, 1,000 rows at a time (the API's page limit).
+    const out: Client[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await build().range(from, from + 999).returns<Client[]>();
+      if (error) return { clients: out, count: out.length, error: error.message };
+      out.push(...(data ?? []));
+      if (!data || data.length < 1000) break;
+    }
+    return { clients: out, count: out.length, error: null };
+  }
+
+  const from = (f.page - 1) * PAGE_SIZE;
+  const { data, count, error } = await build().range(from, from + PAGE_SIZE - 1).returns<Client[]>();
+  return { clients: data ?? [], count: count ?? 0, error: error?.message ?? null };
+}
+
+/** Active users of the firm, for the staff filter and the assigned-staff box. */
+export async function firmStaff() {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("users")
+    .select("id, name, email, active")
+    .eq("is_deleted", false)
+    .order("name")
+    .returns<{ id: string; name: string; email: string; active: boolean }[]>();
+  return data ?? [];
+}
+
+/** Group names in use, for the group filter. */
+export async function firmGroups(): Promise<string[]> {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("clients")
+    .select("group_name")
+    .eq("is_deleted", false)
+    .not("group_name", "is", null)
+    .limit(5000)
+    .returns<{ group_name: string }[]>();
+  return [...new Set((data ?? []).map((r) => r.group_name))].sort((a, b) => a.localeCompare(b));
+}

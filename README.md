@@ -2,7 +2,7 @@
 
 Compliance task tracker for Sagar B Shah & Associates. Built with Next.js, Supabase (Mumbai region) and Vercel. The full requirements are in [CLAUDE.md](CLAUDE.md).
 
-**Status:** Phase 1 of 8 (setup, login, roles).
+**Status:** Phase 2 of 8 (client master and Excel import).
 
 ## Set up (one time)
 
@@ -19,6 +19,8 @@ You need your Supabase and Vercel accounts. Do not paste any key into chat or in
 1. In the project, open **SQL Editor** (left menu) and click **New query**.
 2. Open [`supabase/migrations/0001_phase1_schema.sql`](supabase/migrations/0001_phase1_schema.sql) on GitHub, click the **Copy raw file** button, and paste it into the query box.
 3. Click **Run**. You should see "Success. No rows returned".
+4. Click **+** for another new query, and do the same with [`supabase/migrations/0002_api_grants.sql`](supabase/migrations/0002_api_grants.sql). It lets the app read the tables.
+5. Do the same again with [`supabase/migrations/0003_phase2_clients.sql`](supabase/migrations/0003_phase2_clients.sql). It adds PAN/GSTIN checks and client search.
 
 ### 3. Create your own partner login
 
@@ -67,16 +69,28 @@ You need your Supabase and Vercel accounts. Do not paste any key into chat or in
 6. Optional: click **Forgot password?** on the sign-in page and check that the reset email arrives and lets you set a new password. Supabase's built-in email sends only a few emails per hour; the firm's own email is set up in a later phase.
 7. Optional: as partner, deactivate the staff user, then try signing in as them. It should fail.
 
+## Phase 2 test (clients)
+
+1. Sign in as partner and open **Clients**. Click **Import from Excel**, then **Download template**.
+2. Copy your client list into the template (one client per row; only the name is required) and save it.
+3. Back on the import page, choose the file and click **Check file**. Nothing is saved yet. Rows with a wrong PAN or GSTIN are shown in red with the reason.
+4. Click **Import N clients**. Rows with errors are left out; fix them in Excel and check the file again (clients already imported are skipped).
+5. On **Clients**, try the search (name, code, PAN or part of a GSTIN) and the filters. Click **Export to Excel**.
+6. Open a client: check the tabs, click **Edit**, change something and save.
+7. Sign in as staff: Clients shows the list, but no Add, Import, Export or Edit buttons, and `/clients/new` shows **Not allowed**.
+
 ## For developers
 
 ```bash
 cp .env.example .env.local   # fill in the values
 npm install
 npm run dev                  # http://localhost:3000
-npm run lint && npm run typecheck && npm run test:db && npm run build
+npm run lint && npm run typecheck && npm run test:unit && npm run test:db && npm run build
 ```
 
 - `supabase/migrations/`: database schema and Row Level Security. Run new files in order in the SQL Editor.
 - `supabase/tests/rls.test.mjs`: checks the security rules on an in-memory Postgres.
 - `src/app/(auth)`: sign-in, forgot and reset password. `src/app/(app)`: signed-in pages.
 - `src/lib/session.ts`: the signed-in user and role.
+- `src/lib/clients.ts`: client fields and PAN/GSTIN/mobile checks, shared by the form and the Excel import (tests in `tests/clients.test.mjs`, `npm run test:unit`).
+- `src/lib/excel.ts`: reading and writing client Excel files (exceljs).
