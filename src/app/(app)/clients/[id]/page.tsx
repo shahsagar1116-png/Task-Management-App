@@ -332,7 +332,7 @@ async function FollowUps({ clientId, staffName }: { clientId: string; staffName:
   const supabase = await createClient();
   const { data } = await supabase
     .from("follow_ups")
-    .select("id, channel, message, sent_by, sent_on, client_response, next_follow_up_on, tasks(title)")
+    .select("id, task_id, channel, message, sent_by, sent_to, sent_on, client_response, next_follow_up_on, tasks(title)")
     .eq("client_id", clientId)
     .eq("is_deleted", false)
     .order("sent_on", { ascending: false })
@@ -340,16 +340,18 @@ async function FollowUps({ clientId, staffName }: { clientId: string; staffName:
     .returns<
       {
         id: string;
+        task_id: string | null;
         channel: string;
         message: string | null;
         sent_by: string | null;
+        sent_to: string | null;
         sent_on: string;
         client_response: string | null;
         next_follow_up_on: string | null;
         tasks: { title: string } | null;
       }[]
     >();
-  if (!data?.length) return <Empty>No follow-ups yet. WhatsApp and email follow-ups arrive in Phase 7.</Empty>;
+  if (!data?.length) return <Empty>No follow-ups yet.</Empty>;
   return (
     <table className="w-full text-left text-sm">
       <thead className="border-b text-muted-foreground">
@@ -367,10 +369,13 @@ async function FollowUps({ clientId, staffName }: { clientId: string; staffName:
         {data.map((f) => (
           <tr key={f.id}>
             <td className="py-2 pr-4 whitespace-nowrap">{formatDate(f.sent_on)}</td>
-            <td className="py-2 pr-4">{CHANNEL_LABELS[f.channel] ?? f.channel}</td>
-            <td className="py-2 pr-4">{f.tasks?.title}</td>
+            <td className="py-2 pr-4">
+              {CHANNEL_LABELS[f.channel] ?? f.channel}
+              {f.sent_to && <span className="block text-xs text-muted-foreground">{f.sent_to}</span>}
+            </td>
+            <td className="py-2 pr-4">{f.task_id ? <Link href={`/tasks/${f.task_id}`} className="text-primary hover:underline">{f.tasks?.title}</Link> : null}</td>
             <td className="py-2 pr-4 whitespace-pre-wrap">{f.message}</td>
-            <td className="py-2 pr-4">{f.sent_by ? staffName.get(f.sent_by) : ""}</td>
+            <td className="py-2 pr-4">{f.sent_by ? (staffName.get(f.sent_by) ?? "Someone") : "Automatic reminder"}</td>
             <td className="py-2 pr-4">{f.client_response}</td>
             <td className="py-2">{formatDate(f.next_follow_up_on)}</td>
           </tr>
