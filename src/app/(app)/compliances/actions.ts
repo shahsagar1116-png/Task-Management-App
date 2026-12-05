@@ -1,0 +1,274 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import { getSession } from "@/lib/session";
+import {
+  COMPLIANCE_TYPE_COLUMNS,
+  calendarForFy,
+  checkMappingPeriods,
+  checkTypeInput,
+  fyStartYear,
+  todayIst,
+  type ComplianceType,
+  type TypeInput,
+} from "@/lib/compliance";
+import { fillCalendar } from "@/lib/compliance-db";
+
+async function editorSession() {
+  const session = await getSession();
+  return session && (session.user.role === "partner" || session.user.role === "manager") ? session : null;
+}
+
+const UUID = /^[0-9a-f-]{36}$/i;
+
+// ---------- Compliance types (S4, S5) ---------------------------------------
+
+export type TypeFormState = { errors?: string[]; values?: TypeInput };
+
+const TYPE_FIELDS: (keyof TypeInput)[] = [
+  "code", "name", "category", "frequency", "annual_label", "rule_day", "rule_months",
+  "exc_month", "exc_day", "exc_months", "skip_quarter_end", "checklist",
+];
+
+/** Add (no id) or edit (with id) a compliance type. Partners and managers only. */
+export async function saveComplianceType(_prev: TypeFormState, formData: FormData): Promise<TypeFormState> {
+  const values: TypeInput = {};
+  for (const k of TYPE_FIELDS) values[k] = String(formData.get(k) ?? "");
+  const id = String(formData.get("id") ?? "");
+  const recalc = formData.get("recalc") === "on";
+
+  const session = await editorSession();
+  if (!session) return { errors: ["Only a partner or manager can change compliance types."], values };
+
+  const { record, errors } = checkTypeInput(values);
+  if (errors.length) return { errors, values };
+
+  const supabase = await createClient();
+  let dup = supabase.from("compliance_types").select("id").eq("is_deleted", false).eq("code", record.code);
+  if (id) dup = dup.neq("id", id);
+  const { data: dupRows } = await dup.limit(1);
+  if (dupRows?.length) return { errors: [`Code ${record.code} is already used.`], values };
+
+  let saved: ComplianceType;
+  if (id) {
+    const { data: old } = await supabase.from("compliance_types").select("frequency").eq("id", id).maybeSingle();
+    if (!old) return { errors: ["This compliance type could not be found."], values };
+    // Changing frequency would break the period labels of existing dates and tasks.
+    if (old.frequency !== record.frequency) {
+      const { count } = await supabase
+        .from("due_dates")
+        .select("id", { count: "exact", head: true })
+        .eq("compliance_type_id", id)
+        .eq("is_deleted", false);
+      if (count)
+        return {
+          errors: ["The frequency cannot be changed once the calendar has dates. Add a new compliance type instead."],
+          values,
+        };
+    }
+    const { data, error } = await supabase
+      .from("compliance_types")
+      .update(record)
+      .eq("id", id)
+      .select(COMPLIANCE_TYPE_COLUMNS)
+      .single<ComplianceType>();
+    if (error) return { errors: [error.message], values };
+    saved = data;
+  } else {
+    const { data, error } = await supabase
+      .from("compliance_types")
+      .insert({ ...record, firm_id: session.user.firm_id })
+      .select(COMPLIANCE_TYPE_COLUMNS)
+      .single<ComplianceType>();
+    if (error) return { errors: [error.message], values };
+    saved = data;
+  }
+
+  // Recalculate upcoming dates that were not extended, if asked (edit only).
+  let recalculated = 0;
+  if (id && recalc && saved.default_due_rule) {
+    const today = todayIst();
+    const fy = fyStartYear(today);
+    const wanted = new Map(
+      [fy - 1, fy, fy + 1, fy + 2].flatMap((y) => calendarForFy(saved, y)).map((r) => [r.period_label, r.due_date]),
+    );
+    const { data: rows } = await supabase
+      .from("due_dates")
+      .select("id, period_label, due_date, notes")
+      .eq("compliance_type_id", id)
+      .eq("is_deleted", false)
+      .is("extended_due_date", null)
+      .gte("due_date", today)
+      .returns<{ id: string; period_label: string; due_date: string; notes: string | null }[]>();
+    for (const r of rows ?? []) {
+      const due = wanted.get(r.period_label);
+      if (due && due >= today && due !== r.due_date) {
+        const { error } = await supabase.rpc("save_due_date", {
+          p_id: r.id,
+          p_due_date: due,
+          p_extended_due_date: null,
+          p_notes: r.notes,
+        });
+        if (!error) recalculated++;
+      }
+    }
+  }
+
+  // Add the default dates for any periods not in the calendar yet.
+  const { added } = await fillCalendar(supabase, { firmId: session.user.firm_id, types: [saved] });
+
+  revalidatePath("/compliances");
+  revalidatePath("/due-dates");
+  redirect(`/compliances?saved=${encodeURIComponent(saved.code)}&added=${added}&recalc=${recalculated}`);
+}
+
+// ---------- Mapping on the client page (M1, M3) ------------------------------
+
+export type MappingFormState = { errors?: string[]; saved?: number };
+
+/** Saves which compliances apply to one client, who does each, and from / to which period. */
+export async function saveClientMappings(_prev: MappingFormState, formData: FormData): Promise<MappingFormState> {
+  const session = await editorSession();
+  if (!session) return { errors: ["Only a partner or manager can change compliance mapping."] };
+  const clientId = String(formData.get("client_id") ?? "");
+  if (!UUID.test(clientId)) return { errors: ["Client not found."] };
+
+  const supabase = await createClient();
+  const [{ data: types }, { data: existing }, { data: users }] = await Promise.all([
+    supabase.from("compliance_types").select(COMPLIANCE_TYPE_COLUMNS).eq("is_deleted", false).returns<ComplianceType[]>(),
+    supabase
+      .from("client_compliances")
+      .select("id, compliance_type_id, assigned_to, start_period, end_period, active")
+      .eq("client_id", clientId)
+      .eq("is_deleted", false)
+      .returns<
+        { id: string; compliance_type_id: string; assigned_to: string | null; start_period: string | null; end_period: string | null; active: boolean }[]
+      >(),
+    supabase.from("users").select("id").eq("is_deleted", false).returns<{ id: string }[]>(),
+  ]);
+  const userIds = new Set((users ?? []).map((u) => u.id));
+  const byType = new Map((existing ?? []).map((m) => [m.compliance_type_id, m]));
+
+  const errors: string[] = [];
+  const writes: { id?: string; row: Record<string, unknown> }[] = [];
+  for (const t of types ?? []) {
+    if (t.frequency === "one-time") continue;
+    const on = formData.get(`on_${t.id}`) === "on";
+    const cur = byType.get(t.id);
+    if (!on) {
+      if (cur?.active) writes.push({ id: cur.id, row: { active: false } });
+      continue;
+    }
+    const staff = String(formData.get(`staff_${t.id}`) ?? "");
+    const start = String(formData.get(`start_${t.id}`) ?? "").trim();
+    const end = String(formData.get(`end_${t.id}`) ?? "").trim();
+    const err = checkMappingPeriods(t, start, end);
+    if (err) {
+      errors.push(err);
+      continue;
+    }
+    const row = {
+      assigned_to: staff && userIds.has(staff) ? staff : null,
+      start_period: start,
+      end_period: end || null,
+      active: true,
+    };
+    if (
+      cur &&
+      cur.active &&
+      cur.assigned_to === row.assigned_to &&
+      cur.start_period === row.start_period &&
+      cur.end_period === row.end_period
+    )
+      continue;
+    writes.push(cur ? { id: cur.id, row } : { row: { ...row, client_id: clientId, compliance_type_id: t.id, firm_id: session.user.firm_id } });
+  }
+  if (errors.length) return { errors };
+
+  for (const w of writes) {
+    const { error } = w.id
+      ? await supabase.from("client_compliances").update(w.row).eq("id", w.id)
+      : await supabase.from("client_compliances").insert(w.row);
+    if (error) return { errors: [error.message] };
+  }
+  revalidatePath(`/clients/${clientId}`);
+  return { saved: writes.length };
+}
+
+// ---------- Bulk mapping (M2) -------------------------------------------------
+
+export type BulkFormState = { errors?: string[] };
+
+/** Applies one compliance to many clients in one step. */
+export async function bulkMap(_prev: BulkFormState, formData: FormData): Promise<BulkFormState> {
+  const session = await editorSession();
+  if (!session) return { errors: ["Only a partner or manager can change compliance mapping."] };
+  const typeId = String(formData.get("type") ?? "");
+  const assign = String(formData.get("assign") ?? "default"); // "default" or a user id
+  const start = String(formData.get("start") ?? "").trim();
+  const end = String(formData.get("end") ?? "").trim();
+  const clientIds = [...new Set(formData.getAll("client").map(String).filter((c) => UUID.test(c)))];
+  if (!clientIds.length) return { errors: ["Tick at least one client."] };
+
+  const supabase = await createClient();
+  const { data: t } = await supabase
+    .from("compliance_types")
+    .select(COMPLIANCE_TYPE_COLUMNS)
+    .eq("id", typeId)
+    .eq("is_deleted", false)
+    .maybeSingle<ComplianceType>();
+  if (!t) return { errors: ["Choose a compliance."] };
+  const err = checkMappingPeriods(t, start, end);
+  if (err) return { errors: [err] };
+
+  let fixedStaff: string | null = null;
+  if (assign !== "default") {
+    const { data: u } = await supabase.from("users").select("id").eq("id", assign).eq("is_deleted", false).maybeSingle();
+    if (!u) return { errors: ["Choose who will do this work."] };
+    fixedStaff = u.id;
+  }
+
+  // Read in chunks to keep each request's address short.
+  const clients: { id: string; default_staff_id: string | null }[] = [];
+  const existing: { id: string; client_id: string }[] = [];
+  for (let i = 0; i < clientIds.length; i += 200) {
+    const part = clientIds.slice(i, i + 200);
+    const [{ data: c }, { data: e }] = await Promise.all([
+      supabase.from("clients").select("id, default_staff_id").in("id", part).eq("is_deleted", false)
+        .returns<{ id: string; default_staff_id: string | null }[]>(),
+      supabase.from("client_compliances").select("id, client_id").eq("compliance_type_id", t.id).eq("is_deleted", false).in("client_id", part)
+        .returns<{ id: string; client_id: string }[]>(),
+    ]);
+    clients.push(...(c ?? []));
+    existing.push(...(e ?? []));
+  }
+  const existingByClient = new Map(existing.map((e) => [e.client_id, e.id]));
+
+  const inserts = [];
+  let updated = 0;
+  for (const c of clients) {
+    const row = {
+      assigned_to: fixedStaff ?? c.default_staff_id,
+      start_period: start,
+      end_period: end || null,
+      active: true,
+    };
+    const mid = existingByClient.get(c.id);
+    if (mid) {
+      const { error } = await supabase.from("client_compliances").update(row).eq("id", mid);
+      if (error) return { errors: [error.message] };
+      updated++;
+    } else {
+      inserts.push({ ...row, client_id: c.id, compliance_type_id: t.id, firm_id: session.user.firm_id });
+    }
+  }
+  for (let i = 0; i < inserts.length; i += 500) {
+    const { error } = await supabase.from("client_compliances").insert(inserts.slice(i, i + 500));
+    if (error) return { errors: [error.message] };
+  }
+
+  revalidatePath("/clients");
+  redirect(`/compliances/bulk?type=${t.id}&done=${inserts.length}&updated=${updated}`);
+}

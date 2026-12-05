@@ -42,3 +42,7 @@ next-env.d.ts
 
 # allow the example env file
 !.env.example
+
+# Supabase CLI local files
+supabase/.branches/
+supabase/.temp/

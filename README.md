@@ -2,7 +2,7 @@
 
 Compliance task tracker for Sagar B Shah & Associates. Built with Next.js, Supabase (Mumbai region) and Vercel. The full requirements are in [CLAUDE.md](CLAUDE.md).
 
-**Status:** Phase 2 of 8 (client master and Excel import).
+**Status:** Phase 3 of 8 (compliance types, due-date calendar and mapping).
 
 ## Set up (one time)
 
@@ -21,6 +21,7 @@ You need your Supabase and Vercel accounts. Do not paste any key into chat or in
 3. Click **Run**. You should see "Success. No rows returned".
 4. Click **+** for another new query, and do the same with [`supabase/migrations/0002_api_grants.sql`](supabase/migrations/0002_api_grants.sql). It lets the app read the tables.
 5. Do the same again with [`supabase/migrations/0003_phase2_clients.sql`](supabase/migrations/0003_phase2_clients.sql). It adds PAN/GSTIN checks and client search.
+6. Then run every later file in `supabase/migrations/` the same way, in number order (for example `0004_...`, then `0005_phase3_compliance.sql`).
 
 ### 3. Create your own partner login
 
@@ -79,6 +80,16 @@ You need your Supabase and Vercel accounts. Do not paste any key into chat or in
 6. Open a client: check the tabs, click **Edit**, change something and save.
 7. Sign in as staff: Clients shows the list, but no Add, Import, Export or Edit buttons, and `/clients/new` shows **Not allowed**.
 
+## Phase 3 test (compliances and due dates)
+
+1. Run [`supabase/migrations/0005_phase3_compliance.sql`](supabase/migrations/0005_phase3_compliance.sql) once in the SQL Editor (same way as above). It adds the 17 standard compliance types.
+2. Sign in as partner. Open **Due dates** and click **Fill calendar**. Every due date for last, this and next financial year is added from the default rules.
+3. Open **Compliances**. Check the list and the "Default due date" column. Click a name to change its rule or document checklist. **Add compliance type** adds a new one.
+4. Click **Map to many clients**. Choose **GSTR-3B (monthly)**, click **Show clients**, tick 20 clients (or the box at the top to tick all), and click **Apply to 20 clients**. (This is the first half of the Phase 3 acceptance test.)
+5. Open one of those clients, **Compliances** tab: GSTR-3B is ticked. Tick another compliance, choose the staff and start period, and click **Save compliances**.
+6. Open **Due dates**, choose Compliance **GSTR-3B (monthly)**, and click **Edit** on a month. Enter an **Extended due date** and a note such as the CBIC notification number, and click **Save**. The calendar shows the new date and the change history shows who changed it and when. (Second half of the acceptance test.) Once tasks exist (Phase 4 and 5), the message also says how many open tasks moved.
+7. Sign in as staff: there are no Compliances or Due dates links, and typing `/due-dates` shows **Not allowed**.
+
 ## For developers
 
 ```bash
@@ -93,4 +104,5 @@ npm run lint && npm run typecheck && npm run test:unit && npm run test:db && npm
 - `src/app/(auth)`: sign-in, forgot and reset password. `src/app/(app)`: signed-in pages.
 - `src/lib/session.ts`: the signed-in user and role.
 - `src/lib/clients.ts`: client fields and PAN/GSTIN/mobile checks, shared by the form and the Excel import (tests in `tests/clients.test.mjs`, `npm run test:unit`).
+- `src/lib/compliance.ts`: period labels (Nov-2026, Q3 FY 2026-27, AY 2027-28) and due-date rules ("M+1:20" = 20th of the month after the period ends), tests in `tests/compliance.test.mjs`. `src/lib/compliance-db.ts` fills the calendar from the rules.
 - `src/lib/excel.ts`: reading and writing client Excel files (exceljs).
