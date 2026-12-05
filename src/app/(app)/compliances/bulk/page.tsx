@@ -11,6 +11,7 @@ import { Alert } from "@/components/ui/alert";
 import { NotAllowed } from "../../not-allowed";
 import { firmGroups, firmStaff } from "../../clients/query";
 import { BulkForm, type BulkClient } from "./bulk-form";
+import { TypeSelect } from "./type-select";
 
 export const metadata = { title: "Map compliance to many clients" };
 
@@ -100,7 +101,12 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
 
       {done !== "" && type && (
         <Alert tone="success">
-          {type.name} applied: {done} client(s) newly mapped{Number(updated) > 0 ? `, ${updated} updated` : ""}.
+          {type.name} applied: {done} client(s) newly mapped{Number(updated) > 0 ? `, ${updated} updated` : ""}. Tasks
+          are made by the 7 AM daily job for periods due in the next 30 days, or now with{" "}
+          <Link href="/tasks/generate" className="font-medium underline">
+            Generate tasks
+          </Link>
+          .
         </Alert>
       )}
 
@@ -112,14 +118,11 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
           <form method="get" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <div className="flex flex-col gap-1.5 lg:col-span-2">
               <Label htmlFor="type">Compliance</Label>
-              <Select id="type" name="type" defaultValue={type?.id ?? ""} required>
-                <option value="">— choose —</option>
-                {mappable.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name} ({FREQUENCY_LABELS[t.frequency]})
-                  </option>
-                ))}
-              </Select>
+              <TypeSelect
+                key={type?.id ?? ""}
+                defaultValue={type?.id ?? ""}
+                options={mappable.map((t) => ({ id: t.id, label: `${t.name} (${FREQUENCY_LABELS[t.frequency]})` }))}
+              />
             </div>
             <div className="flex flex-col gap-1.5 lg:col-span-2">
               <Label htmlFor="q">Search clients</Label>
@@ -189,6 +192,7 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
           <CardContent>
             <BulkForm
               typeId={type.id}
+              typeName={type.name}
               clients={clients}
               staff={staff.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name }))}
               periods={periodOptions(type)}
