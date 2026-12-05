@@ -57,11 +57,13 @@ export default async function ClientPage({
   const tab: Tab = TABS.some((t) => t.key === sp.tab) ? (sp.tab as Tab) : "profile";
 
   const supabase = await createClient();
-  const { data: c } = await supabase.from("clients").select(CLIENT_COLUMNS).eq("id", id).maybeSingle<Client>();
+  const [{ data: c }, staff] = await Promise.all([
+    supabase.from("clients").select(CLIENT_COLUMNS).eq("id", id).maybeSingle<Client>(),
+    firmStaff(),
+  ]);
   // Deleted clients are visible to partners only (to restore them).
   if (!c || (c.is_deleted && role !== "partner")) notFound();
 
-  const staff = await firmStaff();
   const staffName = new Map(staff.map((s) => [s.id, s.name]));
 
   return (

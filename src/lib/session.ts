@@ -13,24 +13,24 @@ export type Session = {
 // set up / deactivated in the app.
 export const getSession = cache(async (): Promise<Session | null> => {
   const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) return null;
+  // getClaims checks the login token's signature locally (no call to Supabase Auth
+  // on every page), unlike getUser. The users row below still confirms the person
+  // is set up and active.
+  const { data: auth } = await supabase.auth.getClaims();
+  const userId = auth?.claims?.sub;
+  if (!userId) return null;
 
-  const { data: user } = await supabase
+  // One query for the user and their firm name, instead of two in a row.
+  const { data: row } = await supabase
     .from("users")
-    .select("id, firm_id, name, email, mobile, role, active, created_at")
-    .eq("id", auth.user.id)
+    .select("id, firm_id, name, email, mobile, role, active, created_at, firms(name)")
+    .eq("id", userId)
     .eq("is_deleted", false)
-    .maybeSingle<AppUser>();
-  if (!user || !user.active) return null;
+    .maybeSingle<AppUser & { firms: { name: string } | null }>();
+  if (!row || !row.active) return null;
 
-  const { data: firm } = await supabase
-    .from("firms")
-    .select("name")
-    .eq("id", user.firm_id)
-    .maybeSingle<{ name: string }>();
-
-  return { user, firmName: firm?.name ?? "" };
+  const { firms, ...user } = row;
+  return { user, firmName: firms?.name ?? "" };
 });
 
 export async function requireSession(): Promise<Session> {
