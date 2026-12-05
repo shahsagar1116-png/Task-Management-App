@@ -25,7 +25,7 @@ const PERMISSIONS: { action: string; allowed: Record<Role, string> }[] = [
   { action: "Create and assign tasks", allowed: { partner: "Yes", manager: "Yes", staff: "Own tasks only" } },
   { action: "Change task status", allowed: { partner: "Yes", manager: "Yes", staff: "Own tasks, up to Ready for review" } },
   { action: "Mark task Filed / Completed", allowed: { partner: "Yes", manager: "Yes", staff: "No" } },
-  { action: "Delete clients or tasks", allowed: { partner: "Yes (soft delete)", manager: "No", staff: "No" } },
+  { action: "Archive clients or tasks", allowed: { partner: "Yes (can unarchive)", manager: "No", staff: "No" } },
 ];
 
 type FollowUpRow = {

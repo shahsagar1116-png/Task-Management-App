@@ -95,7 +95,7 @@ export default async function ClientPage({
       </div>
 
       {sp.saved && <Alert tone="success">Client saved.</Alert>}
-      {c.is_deleted && <Alert tone="error">This client is deleted. Click “Restore client” to bring it back.</Alert>}
+      {c.is_deleted && <Alert tone="error">This client is archived. Click “Unarchive client” to bring it back.</Alert>}
       {!c.active && !c.is_deleted && <Alert>This client is marked inactive.</Alert>}
 
       <nav className="flex gap-1 overflow-x-auto border-b text-sm">

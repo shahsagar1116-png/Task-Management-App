@@ -64,8 +64,8 @@ const ACTION_LABELS: Record<string, string> = {
   comment: "commented",
   reassigned: "reassigned the task",
   due_date_change: "changed the due date",
-  deleted: "deleted the task",
-  restored: "restored the task",
+  deleted: "archived the task",
+  restored: "unarchived the task",
 };
 
 function istTime(at: string) {
@@ -196,15 +196,15 @@ export default async function TaskPage({
           <form action={setTaskDeleted} className="ml-auto">
             <input type="hidden" name="id" value={t.id} />
             <input type="hidden" name="deleted" value={String(!t.is_deleted)} />
-            <SubmitButton variant={t.is_deleted ? "default" : "outline"} pendingText={t.is_deleted ? "Restoring…" : "Deleting…"}>
-              {t.is_deleted ? "Restore task" : "Delete task"}
+            <SubmitButton variant={t.is_deleted ? "default" : "outline"} pendingText={t.is_deleted ? "Unarchiving…" : "Archiving…"}>
+              {t.is_deleted ? "Unarchive task" : "Archive task"}
             </SubmitButton>
           </form>
         )}
       </div>
 
       {sp.created && <Alert tone="success">Task created.</Alert>}
-      {t.is_deleted && <Alert tone="error">This task is deleted. Click “Restore task” to bring it back.</Alert>}
+      {t.is_deleted && <Alert tone="error">This task is archived. Click “Unarchive task” to bring it back.</Alert>}
 
       <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
         <div className="flex flex-col gap-4">

@@ -220,7 +220,7 @@ export default async function TasksPage({
             {session.user.role === "partner" && (
               <label className="flex items-end gap-2 pb-2 text-sm">
                 <input type="checkbox" name="deleted" value="1" defaultChecked={f.deleted} />
-                Show deleted tasks
+                Show archived tasks
               </label>
             )}
             <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-4">
@@ -240,7 +240,7 @@ export default async function TasksPage({
         </CardContent>
       </Card>
 
-      {params.removed === "1" && <Alert tone="success">Task deleted. Tick “Show deleted tasks” to restore it.</Alert>}
+      {params.removed === "1" && <Alert tone="success">Task archived. Tick “Show archived tasks” to bring it back.</Alert>}
       {error && <Alert tone="error">Could not load tasks: {error}</Alert>}
 
       {f.view === "list" ? (

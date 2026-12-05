@@ -15,8 +15,8 @@ const FIELD_LABELS: Record<string, string> = {
   created: "Added",
   due_date: "Due date changed",
   extended_due_date: "Extended due date changed",
-  deleted: "Deleted",
-  restored: "Restored",
+  deleted: "Archived",
+  restored: "Unarchived",
 };
 
 export default async function DueDatePage({

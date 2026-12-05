@@ -109,7 +109,7 @@ export default async function ClientsPage({
                 <option value="active">Active clients</option>
                 <option value="inactive">Inactive clients</option>
                 <option value="all">Active and inactive</option>
-                {role === "partner" && <option value="deleted">Deleted clients</option>}
+                {role === "partner" && <option value="deleted">Archived clients</option>}
               </Select>
             </div>
             <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-6">
@@ -125,7 +125,7 @@ export default async function ClientsPage({
         </CardContent>
       </Card>
 
-      {deletedNotice && <Alert tone="success">Client deleted. Choose “Deleted clients” under Show to restore it.</Alert>}
+      {deletedNotice && <Alert tone="success">Client archived. Choose “Archived clients” under Show to bring it back.</Alert>}
       {error && <p className="text-sm text-destructive">Could not load clients: {error}</p>}
 
       <Card>
