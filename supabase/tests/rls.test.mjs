@@ -70,6 +70,7 @@ r = await as(S, `update tasks set status='filed' where id='${T1}'`); check("staf
 r = await as(S, `update tasks set assigned_to='${S2}' where id='${T1}'`); check("staff cannot reassign", !!r.error, r);
 r = await as(S, `update tasks set status='in_progress' where id='${T2}' returning id`); check("staff cannot touch others' task", r.rows?.length === 0, r);
 r = await as(M, `update tasks set status='filed', due_date='2026-12-20' where id='${T1}' returning id`); check("manager files", r.rows?.length === 1, r);
+r = await as(S, `update tasks set completed_on='2026-01-01' where id='${T1}'`); check("staff cannot change filing date", /partner or manager/.test(r.error ?? ""), r);
 r = await as(S, `select action, old_value, new_value, user_id from task_activity where task_id='${T1}' order by at, action`);
 check("activity logged & visible to assignee", r.rows?.length === 5, r);
 r = await as(S, `select * from task_activity where task_id='${T2}'`); check("staff cannot see others' activity", r.rows?.length === 0, r);
@@ -127,6 +128,10 @@ for (const st of ["in_progress", "ready_for_review"]) await as(M, `update tasks 
 r = await as(M, `update tasks set status='filed' where id='${filedT}'`); check("return needs acknowledgement no.", /acknowledgement/.test(r.error ?? ""), r);
 r = await as(M, `update tasks set status='filed', acknowledgement_no=' AA2412260012345 ' where id='${filedT}' returning acknowledgement_no, completed_on`);
 check("return filed with ack, completed_on saved", r.rows?.[0]?.acknowledgement_no === "AA2412260012345" && !!r.rows[0].completed_on, r);
+r = await as(M, `update tasks set acknowledgement_no=null where id='${filedT}'`); check("filed return's ARN cannot be cleared", /ARN/.test(r.error ?? ""), r);
+r = await as(M, `update tasks set completed_on='2999-01-01' where id='${filedT}'`); check("filing date cannot be in the future", /future/.test(r.error ?? ""), r);
+r = await as(M, `update tasks set completed_on='2026-11-18', acknowledgement_no='AA2411260099999' where id='${filedT}' returning completed_on::text d`); check("manager corrects filing date and ARN", r.rows?.[0]?.d === "2026-11-18", r);
+r = await as(M, `update tasks set remarks='x' where id='${filedT}' returning completed_on::text d`); check("other edits keep the filing date", r.rows?.[0]?.d === "2026-11-18", r);
 r = await as(S, `select public.save_due_date('${DD}','2026-12-20','2026-12-27','CBIC notification 99/2026') n`); check("staff cannot extend", !!r.error, r);
 r = await as(M, `select public.save_due_date('${DD}','2026-12-20','2026-12-27','CBIC notification 99/2026') n`); check("extension reports 1 open task changed", r.rows?.[0]?.n === 1, r);
 r = await as(M, `select client_id, due_date::text d from tasks where compliance_type_id='${G3B}' and period_label='Nov-2026' order by client_id='${C}' desc`);

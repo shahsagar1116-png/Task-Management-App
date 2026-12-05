@@ -301,8 +301,8 @@ async function Tasks({
           <th className="py-2 pr-4 font-medium">Task</th>
           <th className="py-2 pr-4 font-medium">Period</th>
           <th className="py-2 pr-4 font-medium">Status</th>
-          <th className="py-2 pr-4 font-medium">{closed ? "Completed on" : "Due date"}</th>
-          <th className="py-2 font-medium">{closed ? "Acknowledgement no." : "Assigned to"}</th>
+          <th className="py-2 pr-4 font-medium">{closed ? "Filed / completed on" : "Due date"}</th>
+          <th className="py-2 font-medium">{closed ? "ARN / Ack. no." : "Assigned to"}</th>
         </tr>
       </thead>
       <tbody className="divide-y">
@@ -320,7 +320,7 @@ async function Tasks({
             <td className="py-2 pr-4">
               {closed ? formatDate(t.completed_on) : <DueDate due={t.due_date} status={t.status} today={today} />}
             </td>
-            <td className="py-2">{closed ? t.acknowledgement_no : t.assigned_to ? staffName.get(t.assigned_to) : ""}</td>
+            <td className="py-2 font-mono text-xs">{closed ? t.acknowledgement_no : t.assigned_to ? staffName.get(t.assigned_to) : ""}</td>
           </tr>
         ))}
       </tbody>

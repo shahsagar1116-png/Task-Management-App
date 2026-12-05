@@ -176,8 +176,8 @@ export default async function TaskPage({
     ["Reviewer", t.reviewer_id ? name.get(t.reviewer_id) : "—"],
     ["Source", t.source === "recurring" ? "Created automatically" : "Added by hand"],
     ...(t.status === "waiting_on_client" ? [["Next follow-up", formatDate(t.next_follow_up_on)] as [string, React.ReactNode]] : []),
-    ...(t.completed_on ? [["Completed on", formatDate(t.completed_on)] as [string, React.ReactNode]] : []),
-    ...(t.acknowledgement_no ? [["Acknowledgement no.", <span key="a" className="font-mono">{t.acknowledgement_no}</span>] as [string, React.ReactNode]] : []),
+    ...(t.completed_on ? [[t.status === "filed" ? "Filed on" : "Completed on", formatDate(t.completed_on)] as [string, React.ReactNode]] : []),
+    ...(t.acknowledgement_no ? [["ARN / Ack. no.", <span key="a" className="font-mono">{t.acknowledgement_no}</span>] as [string, React.ReactNode]] : []),
     ...(t.status === "not_applicable" ? [["Reason", t.status_reason] as [string, React.ReactNode]] : []),
   ];
 
@@ -298,6 +298,7 @@ export default async function TaskPage({
                   id={t.id}
                   isManager={isManager}
                   dueLocked={!isManager && t.source === "recurring"}
+                  today={today}
                   values={{
                     title: t.title,
                     due_date: t.due_date ?? "",
@@ -307,6 +308,8 @@ export default async function TaskPage({
                     assigned_to: t.assigned_to ?? "",
                     reviewer_id: t.reviewer_id ?? "",
                     next_follow_up_on: t.status === "waiting_on_client" ? (t.next_follow_up_on ?? "") : null,
+                    completed_on: t.status === "filed" ? (t.completed_on ?? "") : null,
+                    needs_ack: !!t.compliance_types?.requires_ack,
                   }}
                   assignees={active.map((u) => ({ id: u.id, name: u.name }))}
                   reviewers={active.filter((u) => u.role !== "staff").map((u) => ({ id: u.id, name: u.name }))}

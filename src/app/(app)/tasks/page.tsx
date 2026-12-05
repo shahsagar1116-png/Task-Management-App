@@ -71,6 +71,7 @@ export default async function TasksPage({
     priority: t.priority,
     due: t.due_date,
     assignee: t.assigned_to ? (userName.get(t.assigned_to) ?? "") : "Not assigned",
+    ack: t.status === "filed" ? (t.acknowledgement_no ?? "") : "",
     deleted: t.is_deleted,
   }));
 
@@ -296,6 +297,7 @@ function Board({ rows, today, status }: { rows: TableRow[]; today: string; statu
                   {r.title} <PriorityBadge priority={r.priority} />
                 </span>
                 <span className="text-xs text-muted-foreground">{r.client}</span>
+                {r.ack && <span className="font-mono text-xs text-muted-foreground">ARN {r.ack}</span>}
                 <span className="flex items-center justify-between text-xs">
                   <DueDate due={r.due} status={r.status} today={today} />
                   <span className="text-muted-foreground">{r.assignee}</span>

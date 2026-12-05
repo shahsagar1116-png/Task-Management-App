@@ -143,6 +143,12 @@ export async function saveTaskDetails(_prev: SimpleState, fd: FormData): Promise
     remarks: str(fd, "remarks", 2000) || null,
     acknowledgement_no: str(fd, "acknowledgement_no", 100) || null,
   };
+  if (fd.has("completed_on")) {
+    const filed = str(fd, "completed_on");
+    if (!DATE.test(filed)) return { error: "Enter the date the task was filed." };
+    if (filed > todayIst()) return { error: "The filing date cannot be in the future." };
+    changes.completed_on = filed;
+  }
   if (isManager(session)) {
     const assignee = str(fd, "assigned_to");
     const reviewer = str(fd, "reviewer_id");
@@ -202,6 +208,12 @@ export async function changeStatus(_prev: SimpleState, fd: FormData): Promise<Si
   if (to === "filed") {
     const ack = str(fd, "acknowledgement_no", 100);
     if (ack) changes.acknowledgement_no = ack;
+    const filed = str(fd, "completed_on");
+    if (filed) {
+      if (!DATE.test(filed)) return { error: "The filing date is not a valid date." };
+      if (filed > todayIst()) return { error: "The filing date cannot be in the future." };
+      changes.completed_on = filed;
+    }
   }
 
   const { data, error } = await supabase.from("tasks").update(changes).eq("id", id).select("id");
