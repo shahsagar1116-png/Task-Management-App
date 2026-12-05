@@ -4,7 +4,7 @@ import { requireSession } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/format";
 import { todayIst } from "@/lib/compliance";
-import { TASK_STATUS_LABELS, isTaskStatus, nextStatuses, type Priority, type TaskStatus } from "@/lib/tasks";
+import { TASK_STATUS_LABELS, addDays, isTaskStatus, nextStatuses, type Priority, type TaskStatus } from "@/lib/tasks";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,10 @@ import { userOptions } from "../query";
 import { DueDate, PriorityBadge, StatusBadge } from "../ui";
 import { removeDocument, setTaskDeleted, toggleDocument } from "../actions";
 import { AddDocumentForm, CommentForm, DetailsForm, StatusForm } from "./forms";
+import { FollowUpPanel } from "./followup-panel";
+import { templatesForSending } from "@/lib/followups-db";
+import { emailConfigured, emailTestMode } from "@/lib/email";
+import { CHANNEL_LABELS, isEmail, whatsappNumber, type MessageData } from "@/lib/followups";
 
 export const metadata = { title: "Task" };
 
@@ -33,7 +37,14 @@ type Task = {
   status_reason: string | null;
   is_deleted: boolean;
   created_at: string;
-  clients: { name: string; client_code: string | null } | null;
+  clients: {
+    name: string;
+    client_code: string | null;
+    contact_person: string | null;
+    email: string | null;
+    mobile: string | null;
+    whatsapp_number: string | null;
+  } | null;
   compliance_types: { name: string; requires_ack: boolean } | null;
 };
 
@@ -56,8 +67,6 @@ const ACTION_LABELS: Record<string, string> = {
   deleted: "deleted the task",
   restored: "restored the task",
 };
-
-const CHANNEL_LABELS: Record<string, string> = { whatsapp: "WhatsApp", email: "Email", call: "Call" };
 
 function istTime(at: string) {
   return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: true }).format(
@@ -83,14 +92,14 @@ export default async function TaskPage({
   const { data: t } = await supabase
     .from("tasks")
     .select(
-      "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, remarks, assigned_to, reviewer_id, client_id, source, next_follow_up_on, status_reason, is_deleted, created_at, clients(name, client_code), compliance_types(name, requires_ack)",
+      "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, remarks, assigned_to, reviewer_id, client_id, source, next_follow_up_on, status_reason, is_deleted, created_at, clients(name, client_code, contact_person, email, mobile, whatsapp_number), compliance_types(name, requires_ack)",
     )
     .eq("id", id)
     .maybeSingle<Task>();
   // Row Level Security hides other people's tasks from staff.
   if (!t || (t.is_deleted && role !== "partner")) notFound();
 
-  const [users, { data: docs }, { data: activity }, { data: followUps }] = await Promise.all([
+  const [users, { data: docs }, { data: activity }, { data: followUps }, templates] = await Promise.all([
     userOptions(),
     supabase
       .from("task_documents")
@@ -110,7 +119,7 @@ export default async function TaskPage({
       .returns<Activity[]>(),
     supabase
       .from("follow_ups")
-      .select("id, channel, message, sent_by, sent_on, client_response, next_follow_up_on")
+      .select("id, channel, message, sent_by, sent_to, sent_on, client_response, next_follow_up_on")
       .eq("task_id", id)
       .eq("is_deleted", false)
       .order("sent_on", { ascending: false })
@@ -120,17 +129,32 @@ export default async function TaskPage({
           channel: string;
           message: string | null;
           sent_by: string | null;
+          sent_to: string | null;
           sent_on: string;
           client_response: string | null;
           next_follow_up_on: string | null;
         }[]
       >(),
+    templatesForSending(supabase),
   ]);
   const name = new Map(users.map((u) => [u.id, u.name]));
   const active = users.filter((u) => u.active);
   const today = todayIst();
   const pending = (docs ?? []).filter((d) => !d.received).length;
   const canEdit = !t.is_deleted;
+  const pendingDocs = (docs ?? []).filter((d) => !d.received).map((d) => d.document_name);
+  const messageData: MessageData = {
+    client_name: t.clients?.name ?? "",
+    contact_person: t.clients?.contact_person,
+    compliance: t.compliance_types?.name ?? null,
+    period: t.period_label,
+    due_date: t.due_date,
+    documents: pendingDocs,
+    task_title: t.title,
+    firm_name: session.firmName,
+  };
+  const clientEmail = isEmail(t.clients?.email) ? t.clients!.email!.trim() : null;
+  const clientWhatsapp = whatsappNumber(t.clients?.whatsapp_number || t.clients?.mobile);
 
   const show = (action: string, v: string | null) => {
     if (!v) return "—";
@@ -295,19 +319,50 @@ export default async function TaskPage({
             </Card>
           )}
 
+          {canEdit && t.client_id && (
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  Request documents{" "}
+                  <span className="text-sm font-normal text-muted-foreground">
+                    {pendingDocs.length ? `${pendingDocs.length} pending on the checklist` : "nothing pending on the checklist"}
+                  </span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <FollowUpPanel
+                  key={`${t.status}|${pendingDocs.join("|")}`}
+                  taskId={t.id}
+                  templates={templates}
+                  data={messageData}
+                  whatsapp={clientWhatsapp}
+                  email={clientEmail}
+                  emailReady={emailConfigured()}
+                  testMode={emailTestMode()}
+                  today={today}
+                  defaultNext={t.status === "waiting_on_client" && t.next_follow_up_on && t.next_follow_up_on > today ? t.next_follow_up_on : addDays(today, 3)}
+                  canSetWaiting={t.status === "not_started" || t.status === "in_progress"}
+                  isWaiting={t.status === "waiting_on_client"}
+                />
+              </CardContent>
+            </Card>
+          )}
+
           <Card>
             <CardHeader>
               <CardTitle>Follow-up log</CardTitle>
             </CardHeader>
             <CardContent>
               {(followUps ?? []).length === 0 ? (
-                <p className="text-sm text-muted-foreground">No follow-ups yet. WhatsApp and email follow-ups arrive in Phase 7.</p>
+                <p className="text-sm text-muted-foreground">No follow-ups yet.</p>
               ) : (
                 <ul className="divide-y text-sm">
                   {(followUps ?? []).map((f) => (
                     <li key={f.id} className="py-2">
                       <div className="text-xs text-muted-foreground">
-                        {formatDate(f.sent_on)} · {CHANNEL_LABELS[f.channel] ?? f.channel} · {f.sent_by ? name.get(f.sent_by) : ""}
+                        {formatDate(f.sent_on)} {istTime(f.sent_on)} · {CHANNEL_LABELS[f.channel as keyof typeof CHANNEL_LABELS] ?? f.channel}
+                        {f.sent_to ? ` to ${f.sent_to}` : ""} · {f.sent_by ? (name.get(f.sent_by) ?? "Someone") : "Automatic reminder"}
+                        {f.next_follow_up_on ? ` · next follow-up ${formatDate(f.next_follow_up_on)}` : ""}
                       </div>
                       {f.message && <p className="whitespace-pre-wrap">{f.message}</p>}
                       {f.client_response && <p className="text-muted-foreground">Client: {f.client_response}</p>}

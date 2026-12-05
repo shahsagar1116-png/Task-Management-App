@@ -231,6 +231,43 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   r = await as(O, SUM); check("other firm dashboard is empty", r.rows?.[0]?.s.overdue === 0 && r.rows[0].s.workload.length === 0, r);
   r = await as(S, `select public.dashboard_summary() s`); check("dashboard defaults to today", !!r.rows?.[0]?.s?.today, r);
 }
+// Phase 7: follow-ups, templates, automatic reminders
+{
+  r = await as(S, `select count(*)::int n from message_templates`); check("starting templates seeded, staff can read", r.rows?.[0].n === 4, r);
+  r = await as(O, `select count(*)::int n from message_templates`); check("new firm gets its own templates", r.rows?.[0].n === 4, r);
+  r = await as(S, `insert into message_templates (name, body) values ('x','y')`); check("staff cannot add template", !!r.error, r);
+  r = await as(S, `update message_templates set body='z' returning id`); check("staff cannot edit template", r.rows?.length === 0, r);
+  r = await as(M, `insert into message_templates (name, language, body) values ('Notice reply','gu','{client_name}') returning firm_id`);
+  check("manager adds template", r.rows?.[0]?.firm_id === firmA, r);
+  r = await as(M, `insert into message_templates (name, body) values ('notice REPLY','x')`); check("template names unique", !!r.error, r);
+  await as(M, `update clients set email='client@example.com', active=true where id='${C}'`);
+  const FU = (await as(M, `insert into tasks (client_id, title, assigned_to) values ('${C}','FU task','${S}') returning id`)).rows[0].id;
+  const FU2 = (await as(M, `insert into tasks (client_id, title, assigned_to) values ('${C}','FU other','${S2}') returning id`)).rows[0].id;
+  r = await as(S, `select public.log_follow_up('${FU}','whatsapp','Please send docs','+919825012345',null,'2027-02-01',true) st`);
+  check("staff logs WhatsApp and moves task to Waiting on client", r.rows?.[0]?.st === "waiting_on_client", r);
+  r = await as(S, `select status, next_follow_up_on::text n from tasks where id='${FU}'`);
+  check("next follow-up date saved on task", r.rows?.[0]?.n === "2027-02-01", r);
+  r = await as(S, `select channel, sent_by, sent_to, client_id from follow_ups where task_id='${FU}'`);
+  check("follow-up logged with sender and number", r.rows?.length === 1 && r.rows[0].sent_by === S && r.rows[0].sent_to === "+919825012345" && r.rows[0].client_id === C, r);
+  r = await as(S, `select public.log_follow_up('${FU}','call','Spoke','',  'Will send Monday','2027-02-05',false) st`);
+  r = await as(S, `select next_follow_up_on::text n from tasks where id='${FU}'`); check("waiting task's next date moves", r.rows?.[0]?.n === "2027-02-05", r);
+  r = await as(S, `select public.log_follow_up('${FU2}','email','x')`); check("staff cannot log on others' task", !!r.error, r);
+  r = await as(S, `select count(*)::int n from follow_ups where task_id='${FU2}'`); check("nothing logged on others' task", r.rows?.[0].n === 0, r);
+  r = await as(S, `select public.log_follow_up('${FU}','sms','x')`); check("unknown channel refused", !!r.error, r);
+  r = await as(M, `select public.log_follow_up('${FU2}','email','Docs please','client@example.com')`); check("manager logs on any task", !r.error, r);
+  r = await as(S, `select * from public.due_auto_reminders('2027-03-01')`); check("staff cannot run reminder list", !!r.error, r);
+  r = await as(S, `update firms set auto_reminder_enabled=true returning id`); check("staff cannot turn on reminders", r.rows?.length === 0 || !!r.error, r);
+  const due = async (d) => (await q(`select task_id, days from public.due_auto_reminders('${d}')`)).rows;
+  let rows = await due("2027-12-01"); check("reminders off by default", rows.length === 0, rows);
+  r = await as(P, `update firms set auto_reminder_enabled=true, auto_reminder_days=3 where id='${firmA}' returning id`); check("partner turns on reminders", r.rows?.length === 1, r);
+  // last contact on FU is today (the logs above), so not yet due; far in the future it is.
+  const today = (await q(`select (now() at time zone 'Asia/Kolkata')::date::text d`)).rows[0].d;
+  rows = await due(today); check("no reminder right after a follow-up", !rows.some((x) => x.task_id === FU), rows);
+  rows = await due("2099-01-01"); check("reminder due after N quiet days", rows.some((x) => x.task_id === FU && x.days === 3), rows);
+  check("only Waiting on client tasks get reminders", !rows.some((x) => x.task_id === FU2), rows);
+  await as(M, `update clients set email=null where id='${C}'`);
+  rows = await due("2099-01-01"); check("no reminder without client email", !rows.some((x) => x.task_id === FU), rows);
+}
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);
 r = await as(S2, `select count(*)::int n from users`); check("inactive user sees nothing", r.rows?.[0].n === 0, r);

@@ -3,13 +3,28 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { NotAllowed } from "../../not-allowed";
 import { firmCodeFormat } from "../../clients/query";
 import { CodeFormatForm } from "./code-format-form";
+import { ReminderForm } from "./reminder-form";
+import { createClient } from "@/lib/supabase/server";
+import { listTemplates } from "@/lib/followups-db";
+import { emailConfigured } from "@/lib/email";
 
 export const metadata = { title: "Firm settings" };
 
 export default async function FirmSettingsPage() {
   const session = await requireSession();
   if (session.user.role !== "partner") return <NotAllowed who="a partner" />;
-  const format = await firmCodeFormat();
+  const supabase = await createClient();
+  const [format, { data: firm }, { templates }] = await Promise.all([
+    firmCodeFormat(),
+    supabase
+      .from("firms")
+      .select("auto_reminder_enabled, auto_reminder_days, auto_reminder_template_id")
+      .eq("id", session.user.firm_id)
+      .maybeSingle<{ auto_reminder_enabled: boolean; auto_reminder_days: number; auto_reminder_template_id: string | null }>(),
+    listTemplates(supabase, { activeOnly: true }),
+  ]);
+  const reminderTemplate =
+    firm?.auto_reminder_template_id ?? templates.find((t) => t.name === "Reminder (English)")?.id ?? "";
 
   return (
     <div className="flex flex-col gap-6">
@@ -24,6 +39,27 @@ export default async function FirmSettingsPage() {
         </CardHeader>
         <CardContent>
           <CodeFormatForm initial={format} />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Automatic follow-up reminders</CardTitle>
+          <CardDescription>
+            While a task is “Waiting on client”, the app can email the client a reminder every few days, listing the
+            documents still pending. It is sent with the 7 AM daily job and shows in the task’s follow-up log as
+            “Automatic reminder”. Only clients with an email address get it.
+            {!emailConfigured() && " Email sending is not set up yet, so no reminders go out until it is."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ReminderForm
+            initial={{
+              enabled: firm?.auto_reminder_enabled ?? false,
+              days: firm?.auto_reminder_days ?? 3,
+              templateId: reminderTemplate,
+            }}
+            templates={templates.map((t) => ({ id: t.id, name: t.name }))}
+          />
         </CardContent>
       </Card>
     </div>
