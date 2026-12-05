@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { CLIENT_COLUMNS, CLIENT_TYPE_LABELS, type Client } from "@/lib/clients";
-import { CLOSED_STATUSES, TASK_STATUS_LABELS, type TaskStatus } from "@/lib/tasks";
+import { CLOSED_STATUSES, type TaskStatus } from "@/lib/tasks";
+import { DueDate, StatusBadge } from "../../tasks/ui";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,7 +13,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { firmStaff } from "../query";
 import { DeleteClientButton } from "./delete-button";
 import { MappingForm, type MappingRow } from "./mapping-form";
-import { defaultStartPeriod, periodOptions } from "@/lib/compliance";
+import { defaultStartPeriod, periodOptions, todayIst } from "@/lib/compliance";
 import { listComplianceTypes } from "@/lib/compliance-db";
 
 export const metadata = { title: "Client" };
@@ -79,6 +80,11 @@ export default async function ClientPage({
           </h1>
         </div>
         <div className="ml-auto flex gap-2">
+          {!c.is_deleted && c.active && (
+            <Link href={`/tasks/new?client=${c.id}`} className={buttonVariants()}>
+              New task
+            </Link>
+          )}
           {role !== "staff" && !c.is_deleted && (
             <Link href={`/clients/${c.id}/edit`} className={buttonVariants({ variant: "outline" })}>
               Edit
@@ -268,6 +274,7 @@ async function Tasks({
   isStaff: boolean;
 }) {
   const supabase = await createClient();
+  const today = todayIst();
   const list = `(${CLOSED_STATUSES.join(",")})`;
   let q = supabase
     .from("tasks")
@@ -301,10 +308,18 @@ async function Tasks({
       <tbody className="divide-y">
         {data.map((t) => (
           <tr key={t.id}>
-            <td className="py-2 pr-4">{t.title}</td>
+            <td className="py-2 pr-4">
+              <Link href={`/tasks/${t.id}`} className="text-primary hover:underline">
+                {t.title}
+              </Link>
+            </td>
             <td className="py-2 pr-4">{t.period_label}</td>
-            <td className="py-2 pr-4">{TASK_STATUS_LABELS[t.status]}</td>
-            <td className="py-2 pr-4">{formatDate(closed ? t.completed_on : t.due_date)}</td>
+            <td className="py-2 pr-4">
+              <StatusBadge status={t.status} />
+            </td>
+            <td className="py-2 pr-4">
+              {closed ? formatDate(t.completed_on) : <DueDate due={t.due_date} status={t.status} today={today} />}
+            </td>
             <td className="py-2">{closed ? t.acknowledgement_no : t.assigned_to ? staffName.get(t.assigned_to) : ""}</td>
           </tr>
         ))}

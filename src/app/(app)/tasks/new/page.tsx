@@ -1,0 +1,38 @@
+import Link from "next/link";
+import { requireSession } from "@/lib/session";
+import { createClient } from "@/lib/supabase/server";
+import { listComplianceTypes } from "@/lib/compliance-db";
+import { clientOptions, userOptions } from "../query";
+import { TaskForm } from "./task-form";
+
+export const metadata = { title: "New task" };
+
+export default async function NewTaskPage({ searchParams }: { searchParams: Promise<{ client?: string }> }) {
+  const session = await requireSession();
+  const { client } = await searchParams;
+  const supabase = await createClient();
+  const [clients, users, { types }] = await Promise.all([clientOptions(), userOptions(), listComplianceTypes(supabase)]);
+  const active = users.filter((u) => u.active);
+
+  return (
+    <div className="mx-auto flex max-w-3xl flex-col gap-4">
+      <div>
+        <Link href="/tasks" className="text-sm text-muted-foreground hover:underline">
+          ← Tasks
+        </Link>
+        <h1 className="text-2xl font-semibold">New task</h1>
+        {session.user.role === "staff" && (
+          <p className="text-sm text-muted-foreground">The task will be assigned to you.</p>
+        )}
+      </div>
+      <TaskForm
+        isManager={session.user.role !== "staff"}
+        clients={clients.map((c) => ({ id: c.id, label: c.client_code ? `${c.name} (${c.client_code})` : c.name, staff: c.default_staff_id }))}
+        types={types.map((t) => ({ id: t.id, name: t.name, frequency: t.frequency, annual: t.annual_label }))}
+        assignees={active.map((u) => ({ id: u.id, name: u.name }))}
+        reviewers={active.filter((u) => u.role !== "staff").map((u) => ({ id: u.id, name: u.name }))}
+        initialClient={client ?? ""}
+      />
+    </div>
+  );
+}

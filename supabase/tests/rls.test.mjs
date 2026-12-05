@@ -63,13 +63,15 @@ r = await as(M, `insert into tasks (client_id, title, assigned_to) values ('${C}
 r = await as(S, `select title from tasks`); check("staff sees own tasks only", r.rows?.length === 1 && r.rows[0].title === "T for S", r);
 r = await as(S, `insert into tasks (title, assigned_to) values ('mine','${S}') returning id`); check("staff creates own task", r.rows?.length === 1, r);
 r = await as(S, `insert into tasks (title, assigned_to) values ('theirs','${S2}') returning id`); check("staff cannot create for others", !!r.error, r);
+r = await as(S, `update tasks set status='ready_for_review' where id='${T1}' returning status`); check("cannot skip from Not started to review", !!r.error, r);
+r = await as(S, `update tasks set status='in_progress' where id='${T1}' returning status`); check("staff starts work", r.rows?.[0]?.status === "in_progress", r);
 r = await as(S, `update tasks set status='ready_for_review' where id='${T1}' returning status`); check("staff moves to review", r.rows?.[0]?.status === "ready_for_review", r);
 r = await as(S, `update tasks set status='filed' where id='${T1}'`); check("staff cannot file", !!r.error, r);
 r = await as(S, `update tasks set assigned_to='${S2}' where id='${T1}'`); check("staff cannot reassign", !!r.error, r);
 r = await as(S, `update tasks set status='in_progress' where id='${T2}' returning id`); check("staff cannot touch others' task", r.rows?.length === 0, r);
 r = await as(M, `update tasks set status='filed', due_date='2026-12-20' where id='${T1}' returning id`); check("manager files", r.rows?.length === 1, r);
 r = await as(S, `select action, old_value, new_value, user_id from task_activity where task_id='${T1}' order by at, action`);
-check("activity logged & visible to assignee", r.rows?.length === 4, r);
+check("activity logged & visible to assignee", r.rows?.length === 5, r);
 r = await as(S, `select * from task_activity where task_id='${T2}'`); check("staff cannot see others' activity", r.rows?.length === 0, r);
 r = await as(S, `insert into task_activity (task_id, user_id, action, comment) values ('${T1}','${S}','comment','hi') returning id`); check("staff comments own task", r.rows?.length === 1, r);
 r = await as(S, `insert into task_activity (task_id, user_id, action, new_value) values ('${T1}','${S}','status_change','filed')`); check("staff cannot forge activity", !!r.error, r);
@@ -121,7 +123,10 @@ await as(M, `insert into tasks (client_id, compliance_type_id, period_label, tit
   ('${C}','${G3B}','Nov-2026','GSTR-3B – Nov-2026','${S}','2026-12-20'),
   ('${C2}','${G3B}','Nov-2026','GSTR-3B – Nov-2026','${S}','2026-12-20')`);
 const filedT = (await as(M, `select id from tasks where client_id='${C2}' and period_label='Nov-2026'`)).rows[0].id;
-await as(M, `update tasks set status='filed' where id='${filedT}'`);
+for (const st of ["in_progress", "ready_for_review"]) await as(M, `update tasks set status='${st}' where id='${filedT}'`);
+r = await as(M, `update tasks set status='filed' where id='${filedT}'`); check("return needs acknowledgement no.", /acknowledgement/.test(r.error ?? ""), r);
+r = await as(M, `update tasks set status='filed', acknowledgement_no=' AA2412260012345 ' where id='${filedT}' returning acknowledgement_no, completed_on`);
+check("return filed with ack, completed_on saved", r.rows?.[0]?.acknowledgement_no === "AA2412260012345" && !!r.rows[0].completed_on, r);
 r = await as(S, `select public.save_due_date('${DD}','2026-12-20','2026-12-27','CBIC notification 99/2026') n`); check("staff cannot extend", !!r.error, r);
 r = await as(M, `select public.save_due_date('${DD}','2026-12-20','2026-12-27','CBIC notification 99/2026') n`); check("extension reports 1 open task changed", r.rows?.[0]?.n === 1, r);
 r = await as(M, `select client_id, due_date::text d from tasks where compliance_type_id='${G3B}' and period_label='Nov-2026' order by client_id='${C}' desc`);
@@ -134,6 +139,34 @@ r = await as(M, `select public.save_due_date('${DD}','2026-12-20','2026-12-27','
 r = await as(S, `select count(*)::int n from due_date_changes`); check("staff cannot read date log", r.rows?.[0].n === 0, r);
 r = await as(M, `insert into due_date_changes (firm_id, due_date_id, field) values ('${firmA}','${DD}','due_date')`); check("date log cannot be forged", !!r.error, r);
 r = await as(O, `select public.save_due_date('${DD}','2026-12-20',null,null) n`); check("other firm cannot change our dates", !!r.error, r);
+// Phase 4: workflow rules
+r = await as(M, `insert into tasks (client_id, title, assigned_to, status) values ('${C}','Skip ahead','${S}','in_progress')`); check("new task must start Not started", !!r.error, r);
+r = await as(M, `insert into tasks (client_id, title, assigned_to) values ('${C}','   ','${S}')`); check("blank task title refused", !!r.error, r);
+r = await as(M, `insert into tasks (client_id, compliance_type_id, period_label, title, assigned_to, due_date, source) values ('${C}','${G3B}','Dec-2026','GSTR-3B – Dec-2026','${S}','2027-01-20','recurring') returning id`);
+const T4 = r.rows?.[0]?.id; check("manager creates task from compliance", !!T4, r);
+r = await as(S, `select document_name, received from task_documents where task_id='${T4}' order by document_name`);
+check("checklist copied to new task", r.rows?.length === 4 && r.rows.some((d) => d.document_name === "Bank statement"), r);
+r = await as(S, `update task_documents set received=true where task_id='${T4}' and document_name='Bank statement' returning received_on`); check("staff ticks document, date saved", !!r.rows?.[0]?.received_on, r);
+r = await as(S, `insert into task_documents (task_id, document_name) values ('${T4}','Cash book') returning id`); check("staff adds document to own task", r.rows?.length === 1, r);
+r = await as(S, `insert into task_documents (task_id, document_name) values ('${T2}','Cash book')`); check("staff cannot add document to others' task", !!r.error, r);
+r = await as(S, `update tasks set status='waiting_on_client' where id='${T4}'`); check("waiting needs follow-up date", /follow-up/.test(r.error ?? ""), r);
+r = await as(S, `update tasks set status='waiting_on_client', next_follow_up_on='2026-12-10' where id='${T4}' returning status`); check("staff sets waiting with date", r.rows?.[0]?.status === "waiting_on_client", r);
+r = await as(S, `select comment from task_activity where task_id='${T4}' and action='status_change'`); check("follow-up date in activity", r.rows?.[0]?.comment === "Next follow-up: 10-12-2026", r);
+r = await as(S, `update tasks set due_date='2027-02-20' where id='${T4}'`); check("staff cannot move due date of recurring task", !!r.error, r);
+r = await as(S, `update tasks set status='not_applicable', status_reason='nil' where id='${T4}'`); check("staff cannot mark not applicable", !!r.error, r);
+r = await as(M, `update tasks set status='not_applicable' where id='${T4}'`); check("not applicable needs reason", /reason/.test(r.error ?? ""), r);
+r = await as(M, `update tasks set status='not_applicable', status_reason='No sales this month' where id='${T4}' returning status`); check("manager marks not applicable", r.rows?.[0]?.status === "not_applicable", r);
+r = await as(S, `update tasks set status='in_progress' where id='${T4}'`); check("staff cannot reopen", !!r.error, r);
+r = await as(M, `update tasks set status='in_progress' where id='${T4}' returning status, status_reason`); check("manager reopens, reason cleared", r.rows?.[0]?.status === "in_progress" && r.rows[0].status_reason === null, r);
+r = await as(M, `update tasks set status='filed' where id='${T4}'`); check("cannot file before review", !!r.error, r);
+r = await as(S, `insert into tasks (title, assigned_to, due_date) values ('Notice reply','${S}','2026-12-15') returning id`); const T5 = r.rows?.[0]?.id;
+r = await as(S, `update tasks set due_date='2026-12-18' where id='${T5}' returning id`); check("staff moves due date of own manual task", r.rows?.length === 1, r);
+for (const st of ["in_progress", "ready_for_review"]) await as(S, `update tasks set status='${st}' where id='${T5}'`);
+r = await as(P, `update tasks set status='filed' where id='${T5}' returning completed_on`); check("ad-hoc task completes without ack", !!r.rows?.[0]?.completed_on, r);
+r = await as(M, `update tasks set is_deleted=true where id='${T5}'`); check("manager cannot delete task", !!r.error, r);
+r = await as(P, `update tasks set is_deleted=true where id='${T5}' returning id`); check("partner soft deletes task", r.rows?.length === 1, r);
+r = await as(P, `update tasks set is_deleted=false where id='${T5}' returning id`); check("partner restores task", r.rows?.length === 1, r);
+r = await as(O, `select count(*)::int n from tasks`); check("other firm sees no tasks", r.rows?.[0].n === 0, r);
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);
 r = await as(S2, `select count(*)::int n from users`); check("inactive user sees nothing", r.rows?.[0].n === 0, r);

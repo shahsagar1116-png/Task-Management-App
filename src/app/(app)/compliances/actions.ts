@@ -29,7 +29,7 @@ export type TypeFormState = { errors?: string[]; values?: TypeInput };
 
 const TYPE_FIELDS: (keyof TypeInput)[] = [
   "code", "name", "category", "frequency", "annual_label", "rule_day", "rule_months",
-  "exc_month", "exc_day", "exc_months", "skip_quarter_end", "checklist",
+  "exc_month", "exc_day", "exc_months", "skip_quarter_end", "checklist", "requires_ack",
 ];
 
 /** Add (no id) or edit (with id) a compliance type. Partners and managers only. */

@@ -1,0 +1,351 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireSession } from "@/lib/session";
+import { createClient } from "@/lib/supabase/server";
+import { formatDate } from "@/lib/format";
+import { todayIst } from "@/lib/compliance";
+import { TASK_STATUS_LABELS, isTaskStatus, nextStatuses, type Priority, type TaskStatus } from "@/lib/tasks";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { userOptions } from "../query";
+import { DueDate, PriorityBadge, StatusBadge } from "../ui";
+import { removeDocument, setTaskDeleted, toggleDocument } from "../actions";
+import { AddDocumentForm, CommentForm, DetailsForm, StatusForm } from "./forms";
+
+export const metadata = { title: "Task" };
+
+type Task = {
+  id: string;
+  title: string;
+  period_label: string | null;
+  status: TaskStatus;
+  priority: Priority;
+  due_date: string | null;
+  completed_on: string | null;
+  acknowledgement_no: string | null;
+  remarks: string | null;
+  assigned_to: string | null;
+  reviewer_id: string | null;
+  client_id: string | null;
+  source: "recurring" | "manual";
+  next_follow_up_on: string | null;
+  status_reason: string | null;
+  is_deleted: boolean;
+  created_at: string;
+  clients: { name: string; client_code: string | null } | null;
+  compliance_types: { name: string; requires_ack: boolean } | null;
+};
+
+type Activity = {
+  id: string;
+  user_id: string | null;
+  action: string;
+  old_value: string | null;
+  new_value: string | null;
+  comment: string | null;
+  at: string;
+};
+
+const ACTION_LABELS: Record<string, string> = {
+  created: "created the task",
+  status_change: "changed the status",
+  comment: "commented",
+  reassigned: "reassigned the task",
+  due_date_change: "changed the due date",
+  deleted: "deleted the task",
+  restored: "restored the task",
+};
+
+const CHANNEL_LABELS: Record<string, string> = { whatsapp: "WhatsApp", email: "Email", call: "Call" };
+
+function istTime(at: string) {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: true }).format(
+    new Date(at),
+  );
+}
+
+export default async function TaskPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ created?: string }>;
+}) {
+  const session = await requireSession();
+  const role = session.user.role;
+  const isManager = role !== "staff";
+  const { id } = await params;
+  const sp = await searchParams;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+
+  const supabase = await createClient();
+  const { data: t } = await supabase
+    .from("tasks")
+    .select(
+      "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, remarks, assigned_to, reviewer_id, client_id, source, next_follow_up_on, status_reason, is_deleted, created_at, clients(name, client_code), compliance_types(name, requires_ack)",
+    )
+    .eq("id", id)
+    .maybeSingle<Task>();
+  // Row Level Security hides other people's tasks from staff.
+  if (!t || (t.is_deleted && role !== "partner")) notFound();
+
+  const [users, { data: docs }, { data: activity }, { data: followUps }] = await Promise.all([
+    userOptions(),
+    supabase
+      .from("task_documents")
+      .select("id, document_name, received, received_on")
+      .eq("task_id", id)
+      .eq("is_deleted", false)
+      .order("created_at")
+      .order("document_name")
+      .returns<{ id: string; document_name: string; received: boolean; received_on: string | null }[]>(),
+    supabase
+      .from("task_activity")
+      .select("id, user_id, action, old_value, new_value, comment, at")
+      .eq("task_id", id)
+      .eq("is_deleted", false)
+      .order("at", { ascending: false })
+      .limit(200)
+      .returns<Activity[]>(),
+    supabase
+      .from("follow_ups")
+      .select("id, channel, message, sent_by, sent_on, client_response, next_follow_up_on")
+      .eq("task_id", id)
+      .eq("is_deleted", false)
+      .order("sent_on", { ascending: false })
+      .returns<
+        {
+          id: string;
+          channel: string;
+          message: string | null;
+          sent_by: string | null;
+          sent_on: string;
+          client_response: string | null;
+          next_follow_up_on: string | null;
+        }[]
+      >(),
+  ]);
+  const name = new Map(users.map((u) => [u.id, u.name]));
+  const active = users.filter((u) => u.active);
+  const today = todayIst();
+  const pending = (docs ?? []).filter((d) => !d.received).length;
+  const canEdit = !t.is_deleted;
+
+  const show = (action: string, v: string | null) => {
+    if (!v) return "—";
+    if (action === "status_change" || action === "created") return isTaskStatus(v) ? TASK_STATUS_LABELS[v] : v;
+    if (action === "reassigned") return name.get(v) ?? "someone";
+    if (action === "due_date_change") return formatDate(v);
+    return v;
+  };
+
+  const facts: [string, React.ReactNode][] = [
+    ["Client", t.client_id ? <Link key="c" href={`/clients/${t.client_id}`} className="text-primary hover:underline">{t.clients?.name}</Link> : "—"],
+    ["Compliance", t.compliance_types?.name ?? "Other work"],
+    ["Period", t.period_label ?? "—"],
+    ["Due date", <DueDate key="d" due={t.due_date} status={t.status} today={today} />],
+    ["Assigned to", t.assigned_to ? name.get(t.assigned_to) : "Not assigned"],
+    ["Reviewer", t.reviewer_id ? name.get(t.reviewer_id) : "—"],
+    ["Source", t.source === "recurring" ? "Created automatically" : "Added by hand"],
+    ...(t.status === "waiting_on_client" ? [["Next follow-up", formatDate(t.next_follow_up_on)] as [string, React.ReactNode]] : []),
+    ...(t.completed_on ? [["Completed on", formatDate(t.completed_on)] as [string, React.ReactNode]] : []),
+    ...(t.acknowledgement_no ? [["Acknowledgement no.", <span key="a" className="font-mono">{t.acknowledgement_no}</span>] as [string, React.ReactNode]] : []),
+    ...(t.status === "not_applicable" ? [["Reason", t.status_reason] as [string, React.ReactNode]] : []),
+  ];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-start gap-3">
+        <div>
+          <Link href="/tasks" className="text-sm text-muted-foreground hover:underline">
+            ← Tasks
+          </Link>
+          <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold">
+            {t.title} <StatusBadge status={t.status} /> <PriorityBadge priority={t.priority} />
+          </h1>
+        </div>
+        {role === "partner" && (
+          <form action={setTaskDeleted} className="ml-auto">
+            <input type="hidden" name="id" value={t.id} />
+            <input type="hidden" name="deleted" value={String(!t.is_deleted)} />
+            <Button type="submit" variant={t.is_deleted ? "default" : "outline"}>
+              {t.is_deleted ? "Restore task" : "Delete task"}
+            </Button>
+          </form>
+        )}
+      </div>
+
+      {sp.created && <Alert tone="success">Task created.</Alert>}
+      {t.is_deleted && <Alert tone="error">This task is deleted. Click “Restore task” to bring it back.</Alert>}
+
+      <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
+        <div className="flex flex-col gap-4">
+          <Card>
+            <CardContent className="pt-6">
+              <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[160px_1fr]">
+                {facts.map(([k, v]) => (
+                  <div key={k} className="contents">
+                    <dt className="text-muted-foreground">{k}</dt>
+                    <dd>{v || "—"}</dd>
+                  </div>
+                ))}
+              </dl>
+              {t.remarks && <p className="mt-4 whitespace-pre-wrap rounded bg-muted p-3 text-sm">{t.remarks}</p>}
+            </CardContent>
+          </Card>
+
+          {canEdit && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Change status</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <StatusForm
+                  key={t.status}
+                  id={t.id}
+                  current={t.status}
+                  options={nextStatuses(t.status, isManager)}
+                  needsAck={!!t.compliance_types?.requires_ack}
+                  ack={t.acknowledgement_no ?? ""}
+                  today={today}
+                  isManager={isManager}
+                />
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                Documents{" "}
+                {(docs ?? []).length > 0 && (
+                  <span className="text-sm font-normal text-muted-foreground">
+                    {pending === 0 ? "all received" : `${pending} pending`}
+                  </span>
+                )}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              {(docs ?? []).length === 0 && <p className="text-sm text-muted-foreground">No documents on the checklist.</p>}
+              <ul className="divide-y text-sm">
+                {(docs ?? []).map((d) => (
+                  <li key={d.id} className="flex items-center gap-3 py-2">
+                    <form action={toggleDocument}>
+                      <input type="hidden" name="doc_id" value={d.id} />
+                      <input type="hidden" name="task_id" value={t.id} />
+                      <input type="hidden" name="received" value={String(!d.received)} />
+                      <button
+                        type="submit"
+                        disabled={!canEdit}
+                        className={
+                          d.received
+                            ? "h-5 w-5 rounded border border-green-600 bg-green-600 text-xs text-white"
+                            : "h-5 w-5 rounded border border-input bg-background"
+                        }
+                        aria-label={d.received ? `Mark ${d.document_name} not received` : `Mark ${d.document_name} received`}
+                      >
+                        {d.received ? "✓" : ""}
+                      </button>
+                    </form>
+                    <span className={d.received ? "text-muted-foreground line-through" : ""}>{d.document_name}</span>
+                    <span className="ml-auto text-xs text-muted-foreground">
+                      {d.received ? `Received ${formatDate(d.received_on)}` : "Pending"}
+                    </span>
+                    {role === "partner" && canEdit && (
+                      <form action={removeDocument}>
+                        <input type="hidden" name="doc_id" value={d.id} />
+                        <input type="hidden" name="task_id" value={t.id} />
+                        <button type="submit" className="text-xs text-muted-foreground hover:text-destructive" aria-label={`Remove ${d.document_name}`}>
+                          Remove
+                        </button>
+                      </form>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {canEdit && <AddDocumentForm taskId={t.id} />}
+            </CardContent>
+          </Card>
+
+          {canEdit && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Edit details</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <DetailsForm
+                  id={t.id}
+                  isManager={isManager}
+                  dueLocked={!isManager && t.source === "recurring"}
+                  values={{
+                    title: t.title,
+                    due_date: t.due_date ?? "",
+                    priority: t.priority,
+                    remarks: t.remarks ?? "",
+                    acknowledgement_no: t.acknowledgement_no ?? "",
+                    assigned_to: t.assigned_to ?? "",
+                    reviewer_id: t.reviewer_id ?? "",
+                    next_follow_up_on: t.status === "waiting_on_client" ? (t.next_follow_up_on ?? "") : null,
+                  }}
+                  assignees={active.map((u) => ({ id: u.id, name: u.name }))}
+                  reviewers={active.filter((u) => u.role !== "staff").map((u) => ({ id: u.id, name: u.name }))}
+                />
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Follow-up log</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {(followUps ?? []).length === 0 ? (
+                <p className="text-sm text-muted-foreground">No follow-ups yet. WhatsApp and email follow-ups arrive in Phase 7.</p>
+              ) : (
+                <ul className="divide-y text-sm">
+                  {(followUps ?? []).map((f) => (
+                    <li key={f.id} className="py-2">
+                      <div className="text-xs text-muted-foreground">
+                        {formatDate(f.sent_on)} · {CHANNEL_LABELS[f.channel] ?? f.channel} · {f.sent_by ? name.get(f.sent_by) : ""}
+                      </div>
+                      {f.message && <p className="whitespace-pre-wrap">{f.message}</p>}
+                      {f.client_response && <p className="text-muted-foreground">Client: {f.client_response}</p>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+
+        <Card className="self-start">
+          <CardHeader>
+            <CardTitle>Comments and history</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            {canEdit && <CommentForm taskId={t.id} />}
+            <ol className="flex flex-col gap-3 text-sm">
+              {(activity ?? []).map((a) => (
+                <li key={a.id} className={a.action === "comment" ? "rounded-md bg-muted p-2" : "border-l-2 pl-2"}>
+                  <div className="text-xs text-muted-foreground">
+                    {formatDate(a.at)} {istTime(a.at)} · <span className="font-medium text-foreground">{a.user_id ? (name.get(a.user_id) ?? "Someone") : "System"}</span>{" "}
+                    {ACTION_LABELS[a.action] ?? a.action}
+                  </div>
+                  {a.action === "comment" ? (
+                    <p className="mt-1 whitespace-pre-wrap">{a.comment}</p>
+                  ) : a.action === "created" || a.action === "deleted" || a.action === "restored" ? null : (
+                    <p className="mt-0.5">
+                      {show(a.action, a.old_value)} → <span className="font-medium">{show(a.action, a.new_value)}</span>
+                      {a.comment && <span className="block text-xs text-muted-foreground">{a.comment}</span>}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
