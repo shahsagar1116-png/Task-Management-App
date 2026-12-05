@@ -36,11 +36,13 @@ export function parseFilters(params: Params, session: Session): ClientFilters {
 
 /** Clients matching the filters. Row Level Security limits them to the user's firm. */
 /** Clients matching the filters. Row Level Security limits them to the user's firm. */
-export async function findClients(f: ClientFilters, opts: { all?: boolean } = {}) {
+export async function findClients(f: ClientFilters, opts: { all?: boolean; partner?: boolean } = {}) {
+  const allowArchived = !!opts.partner;
   const supabase = await createClient();
   const build = () => {
     let query = supabase.from("clients").select(CLIENT_COLUMNS, { count: "exact" });
-    query = query.eq("is_deleted", f.status === "deleted");
+    // "All" shows archived clients too, for a partner (only partners see archived ones).
+    if (!(f.status === "all" && allowArchived)) query = query.eq("is_deleted", f.status === "deleted");
     if (f.status === "active") query = query.eq("active", true);
     if (f.status === "inactive") query = query.eq("active", false);
     if (f.type) query = query.eq("type", f.type);

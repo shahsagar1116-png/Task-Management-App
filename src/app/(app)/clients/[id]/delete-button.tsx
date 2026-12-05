@@ -9,7 +9,7 @@ export function DeleteClientButton({ id, name, deleted }: { id: string; name: st
     <form
       action={setClientDeleted}
       onSubmit={(e) => {
-        if (!deleted && !window.confirm(`Archive ${name}? Nothing is erased. A partner can bring it back any time from Clients > Show: Archived clients.`))
+        if (!deleted && !window.confirm(`Archive ${name}? Nothing is erased. A partner can bring it back any time from Clients > Show: Archived.`))
           e.preventDefault();
       }}
     >

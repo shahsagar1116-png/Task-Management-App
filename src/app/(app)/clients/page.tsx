@@ -37,7 +37,7 @@ export default async function ClientsPage({
   const f = parseFilters(params, session);
   const deletedNotice = params.deleted === "1";
 
-  const [{ clients, count, error }, staff, groups] = await Promise.all([findClients(f), staffP, groupsP]);
+  const [{ clients, count, error }, staff, groups] = await Promise.all([findClients(f, { partner: role === "partner" }), staffP, groupsP]);
   const staffName = new Map(staff.map((s) => [s.id, s.name]));
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
   const firstShown = count === 0 ? 0 : (f.page - 1) * PAGE_SIZE + 1;
@@ -106,10 +106,10 @@ export default async function ClientsPage({
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="status">Show</Label>
               <Select id="status" name="status" defaultValue={f.status}>
-                <option value="active">Active clients</option>
-                <option value="inactive">Inactive clients</option>
-                <option value="all">Active and inactive</option>
-                {role === "partner" && <option value="deleted">Archived clients</option>}
+                <option value="all">All</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+                {role === "partner" && <option value="deleted">Archived</option>}
               </Select>
             </div>
             <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-6">
@@ -125,7 +125,7 @@ export default async function ClientsPage({
         </CardContent>
       </Card>
 
-      {deletedNotice && <Alert tone="success">Client archived. Choose “Archived clients” under Show to bring it back.</Alert>}
+      {deletedNotice && <Alert tone="success">Client archived. Choose “Archived” under Show to bring it back.</Alert>}
       {error && <p className="text-sm text-destructive">Could not load clients: {error}</p>}
 
       <Card>
@@ -145,13 +145,17 @@ export default async function ClientsPage({
             </thead>
             <tbody className="divide-y">
               {clients.map((c) => (
-                <tr key={c.id} className={cn("hover:bg-muted/40", !c.active && "text-muted-foreground")}>
+                <tr key={c.id} className={cn("hover:bg-muted/40", (!c.active || c.is_deleted) && "text-muted-foreground")}>
                   <td className="px-4 py-2 whitespace-nowrap">{c.client_code}</td>
                   <td className="px-4 py-2">
                     <Link href={`/clients/${c.id}`} className="font-medium text-primary hover:underline">
                       {c.name}
                     </Link>
-                    {!c.active && <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs">Inactive</span>}
+                    {c.is_deleted ? (
+                      <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs">Archived</span>
+                    ) : (
+                      !c.active && <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs">Inactive</span>
+                    )}
                   </td>
                   <td className="px-4 py-2">{c.type ? CLIENT_TYPE_LABELS[c.type] : ""}</td>
                   <td className="px-4 py-2 font-mono text-xs">{c.pan}</td>
