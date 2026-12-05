@@ -20,6 +20,7 @@ export type TableRow = {
   priority: Priority;
   due: string | null;
   assignee: string;
+  ack: string;
   deleted: boolean;
 };
 
@@ -162,6 +163,7 @@ export function TaskTable({
                     {r.title}
                   </Link>{" "}
                   <PriorityBadge priority={r.priority} />
+                  {r.ack && <div className="font-mono text-xs text-muted-foreground">ARN {r.ack}</div>}
                 </td>
                 <td className="px-3 py-2">
                   {r.clientId ? (

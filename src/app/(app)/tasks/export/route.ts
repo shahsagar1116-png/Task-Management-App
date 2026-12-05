@@ -34,8 +34,8 @@ export async function GET(request: NextRequest) {
     { header: "Assigned to", key: "assignee", width: 18 },
     { header: "Reviewer", key: "reviewer", width: 18 },
     { header: "Next follow-up", key: "next", width: 14 },
-    { header: "Completed on", key: "completed", width: 14 },
-    { header: "Acknowledgement no.", key: "ack", width: 22 },
+    { header: "Filed / completed on", key: "completed", width: 18 },
+    { header: "ARN / Ack. no.", key: "ack", width: 22 },
     { header: "Source", key: "source", width: 10 },
   ];
   const header = ws.getRow(1);
