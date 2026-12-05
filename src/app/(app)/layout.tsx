@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireSession } from "@/lib/session";
 import { ROLE_LABELS } from "@/lib/roles";
 import { NavLink } from "./nav-link";
+import { MobileNav } from "./mobile-nav";
 import { unreadNoticeCount } from "@/lib/notifications";
 import {
   IconBell,
@@ -123,7 +124,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 {ROLE_LABELS[user.role]}
               </span>
             </span>
-            <form action="/auth/signout" method="post">
+            <form action="/auth/signout" method="post" className="hidden sm:block">
               <button
                 type="submit"
                 className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-input bg-background px-3 text-sm font-medium shadow-sm transition-colors hover:bg-muted"
@@ -133,16 +134,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </form>
           </div>
         </div>
-        <nav className="flex gap-1 overflow-x-auto border-t px-3 py-1.5 lg:hidden">
-          {groups
-            .flatMap((g) => g.links)
-            .map((l) => (
-              <NavLink key={l.href} href={l.href} label={l.label} icon={l.icon} compact />
-            ))}
-        </nav>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-6 lg:px-8 lg:py-8">{children}</main>
+      <main className="mx-auto max-w-7xl px-4 pt-5 pb-28 sm:pt-6 lg:px-8 lg:py-8">{children}</main>
+
+      {/* Bottom menu on phones and tablets */}
+      <MobileNav
+        main={groups[0]!.links.map(({ href, label }) => ({ href, label }))}
+        more={(groups[1]?.links ?? []).map(({ href, label }) => ({ href, label }))}
+        userName={user.name}
+        roleLabel={ROLE_LABELS[user.role]}
+      />
     </div>
   );
 }

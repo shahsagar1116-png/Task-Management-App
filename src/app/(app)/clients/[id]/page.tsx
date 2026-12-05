@@ -155,11 +155,11 @@ function Profile({ c, staffName }: { c: Client; staffName: Map<string, string> }
     ["Last changed", formatDate(c.updated_at)],
   ];
   return (
-    <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[180px_1fr]">
+    <dl className="grid grid-cols-[minmax(0,7.5rem)_1fr] gap-x-4 gap-y-3 text-sm sm:grid-cols-[180px_1fr] sm:gap-x-6">
       {rows.map(([k, v]) => (
         <div key={k} className="contents">
           <dt className="text-muted-foreground">{k}</dt>
-          <dd className={cn(["PAN", "GSTIN", "TAN", "CIN / LLPIN"].includes(k) && "font-mono")}>{v || "—"}</dd>
+          <dd className={cn("min-w-0 break-words", ["PAN", "GSTIN", "TAN", "CIN / LLPIN"].includes(k) && "font-mono")}>{v || "—"}</dd>
         </div>
       ))}
     </dl>

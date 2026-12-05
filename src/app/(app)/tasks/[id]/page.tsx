@@ -210,11 +210,11 @@ export default async function TaskPage({
         <div className="flex flex-col gap-4">
           <Card>
             <CardContent className="pt-6">
-              <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[160px_1fr]">
+              <dl className="grid grid-cols-[minmax(0,7.5rem)_1fr] gap-x-4 gap-y-2 text-sm sm:grid-cols-[160px_1fr] sm:gap-x-6">
                 {facts.map(([k, v]) => (
                   <div key={k} className="contents">
                     <dt className="text-muted-foreground">{k}</dt>
-                    <dd>{v || "—"}</dd>
+                    <dd className="min-w-0 break-words">{v || "—"}</dd>
                   </div>
                 ))}
               </dl>
