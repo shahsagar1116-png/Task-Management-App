@@ -21,6 +21,7 @@ You need your Supabase and Vercel accounts. Do not paste any key into chat or in
 3. Click **Run**. You should see "Success. No rows returned".
 4. Click **+** for another new query, and do the same with [`supabase/migrations/0002_api_grants.sql`](supabase/migrations/0002_api_grants.sql). It lets the app read the tables.
 5. Do the same again with [`supabase/migrations/0003_phase2_clients.sql`](supabase/migrations/0003_phase2_clients.sql). It adds PAN/GSTIN checks and client search.
+6. Do the same again with [`supabase/migrations/0004_client_code_format.sql`](supabase/migrations/0004_client_code_format.sql). It lets the partner choose the client code format (e.g. SBS001) under **Firm settings**.
 
 ### 3. Create your own partner login
 

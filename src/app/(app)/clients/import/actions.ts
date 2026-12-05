@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getSession } from "@/lib/session";
 import { checkClient, clientDbError, nextClientCode, type ClientRecord } from "@/lib/clients";
 import { readClientSheet } from "@/lib/excel";
-import { firmStaff } from "../query";
+import { firmCodeFormat, firmStaff } from "../query";
 
 export type ImportRow = {
   row: number; // row number in the Excel sheet
@@ -94,7 +94,10 @@ export async function importClients(_prev: ImportState, formData: FormData): Pro
   }
 
   // Save the new rows. Blank codes get the next free number.
-  const nextCode = nextClientCode([...existing.map((c) => c.client_code), ...records.map((r) => r?.client_code ?? null)]);
+  const nextCode = nextClientCode(
+    [...existing.map((c) => c.client_code), ...records.map((r) => r?.client_code ?? null)],
+    await firmCodeFormat(),
+  );
   const toInsert = records
     .filter((r): r is ClientRecord => r !== null)
     .map((r) => ({ ...r, client_code: r.client_code ?? nextCode(), firm_id: session.user.firm_id }));

@@ -13,6 +13,7 @@ type Props = {
   initial: ClientInput;
   staff: { id: string; name: string }[];
   groups: string[];
+  nextCode?: string;
 };
 
 const textareaClass =
@@ -30,7 +31,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-export function ClientForm({ id, initial, staff, groups }: Props) {
+export function ClientForm({ id, initial, staff, groups, nextCode }: Props) {
   const [state, action, pending] = useActionState<FormState & { n?: number }, FormData>(
     async (prev, fd) => ({ ...(await saveClient(prev, fd)), n: (prev.n ?? 0) + 1 }),
     {},
@@ -69,7 +70,7 @@ export function ClientForm({ id, initial, staff, groups }: Props) {
         <Field label="Client name *">
           <Input name="name" defaultValue={v.name} required className={field} />
         </Field>
-        <Field label="Client code" hint={id ? undefined : "Leave blank to get the next number."}>
+        <Field label="Client code" hint={id ? undefined : `Leave blank to get the next number${nextCode ? ` (${nextCode})` : ""}.`}>
           <Input name="client_code" defaultValue={v.client_code} className={field} />
         </Field>
         <Field label="Type" hint="Left blank, it is read from the PAN.">
