@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireSession } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { listComplianceTypes } from "@/lib/compliance-db";
-import { todayIst } from "@/lib/compliance";
+import { fyStartYear, periodsForFy, todayIst } from "@/lib/compliance";
 import { CLOSED_STATUSES, OPEN_STATUSES, TASK_STATUSES, TASK_STATUS_LABELS, type TaskStatus } from "@/lib/tasks";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -44,6 +44,17 @@ export default async function TasksPage({
     listComplianceTypes(supabase),
   ]);
   const userName = new Map(users.map((u) => [u.id, u.name]));
+  // Period choices: last, this and next financial year, in the same format as tasks.
+  const fy = fyStartYear(today);
+  const years = [fy - 1, fy, fy + 1];
+  const periodGroups: [string, string[]][] = [
+    ["Months", years.flatMap((y) => periodsForFy("monthly", y).map((p) => p.label))],
+    ["Quarters", years.flatMap((y) => periodsForFy("quarterly", y).map((p) => p.label))],
+    ["Half-years", years.flatMap((y) => periodsForFy("half-yearly", y).map((p) => p.label))],
+    ["Financial years", years.map((y) => periodsForFy("annual", y, "FY")[0].label)],
+    ["Assessment years", years.map((y) => periodsForFy("annual", y, "AY")[0].label)],
+  ];
+  const knownPeriod = periodGroups.some(([, list]) => list.includes(f.period));
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
 
   const rows: TableRow[] = tasks.map((t: TaskRow) => ({
@@ -181,7 +192,19 @@ export default async function TasksPage({
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="period">Period</Label>
-              <Input id="period" name="period" defaultValue={f.period} placeholder="e.g. Nov-2026" />
+              <Select id="period" name="period" defaultValue={f.period}>
+                <option value="">All periods</option>
+                {f.period && !knownPeriod && <option value={f.period}>{f.period}</option>}
+                {periodGroups.map(([label, list]) => (
+                  <optgroup key={label} label={label}>
+                    {list.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </Select>
             </div>
             {session.user.role === "partner" && (
               <label className="flex items-end gap-2 pb-2 text-sm">
