@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getSession } from "@/lib/session";
+import { getSession, can } from "@/lib/session";
 import { CLIENT_TYPE_LABELS } from "@/lib/clients";
 import { XLSX_TYPE, clientWorkbook } from "@/lib/excel";
 import { findClients, firmStaff, parseFilters } from "../query";
@@ -8,7 +8,7 @@ import { findClients, firmStaff, parseFilters } from "../query";
 // the import template, so the file can be edited and imported again.
 export async function GET(request: NextRequest) {
   const session = await getSession();
-  if (!session || session.user.role === "staff") return new NextResponse("Not allowed", { status: 403 });
+  if (!session || !can(session, "clients_export")) return new NextResponse("Not allowed", { status: 403 });
 
   const filters = parseFilters(Object.fromEntries(request.nextUrl.searchParams), session);
   const [{ clients, error }, staff] = await Promise.all([findClients(filters, { all: true }), firmStaff()]);

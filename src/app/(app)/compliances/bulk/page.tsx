@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requireSession } from "@/lib/session";
+import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { CLIENT_TYPES, CLIENT_TYPE_LABELS } from "@/lib/clients";
 import { FREQUENCY_LABELS, defaultStartPeriod, periodOptions } from "@/lib/compliance";
@@ -20,7 +20,7 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 
 export default async function BulkMapPage({ searchParams }: { searchParams: Promise<Params> }) {
   const session = await requireSession();
-  if (session.user.role === "staff") return <NotAllowed who="a partner or manager" />;
+  if (!can(session, "compliance_mapping")) return <NotAllowed who="someone allowed to map compliances" />;
   const sp = await searchParams;
   const typeId = one(sp.type);
   const q = one(sp.q).trim().slice(0, 100);

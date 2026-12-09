@@ -70,7 +70,7 @@ r = await as(S, `update tasks set status='filed' where id='${T1}'`); check("staf
 r = await as(S, `update tasks set assigned_to='${S2}' where id='${T1}'`); check("staff cannot reassign", !!r.error, r);
 r = await as(S, `update tasks set status='in_progress' where id='${T2}' returning id`); check("staff cannot touch others' task", r.rows?.length === 0, r);
 r = await as(M, `update tasks set status='filed', due_date='2026-12-20' where id='${T1}' returning id`); check("manager files", r.rows?.length === 1, r);
-r = await as(S, `update tasks set completed_on='2026-01-01' where id='${T1}'`); check("staff cannot change filing date", /partner or manager/.test(r.error ?? ""), r);
+r = await as(S, `update tasks set completed_on='2026-01-01' where id='${T1}'`); check("staff cannot change filing date", /not allowed/.test(r.error ?? ""), r);
 r = await as(S, `select action, old_value, new_value, user_id from task_activity where task_id='${T1}' order by at, action`);
 check("activity logged & visible to assignee", r.rows?.length === 5, r);
 r = await as(S, `select * from task_activity where task_id='${T2}'`); check("staff cannot see others' activity", r.rows?.length === 0, r);
@@ -311,6 +311,66 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   check("one morning email per person per day", r.rows.length === 0, r);
   r = await as(S, `select count(*)::int n from morning_email_log`); check("staff cannot read email log", r.rows?.[0].n === 0, r);
   r = await as(P, `select count(*)::int n from morning_email_log`); check("partner reads email log", r.rows?.[0].n === 1, r);
+}
+// ---------- Editable role permissions (0013) ----------
+{
+  const perms = async (u) => (await as(u, `select public.my_permissions() p`)).rows?.[0]?.p ?? [];
+  check("staff starts with no extra permissions", (await perms(S)).length === 0, await perms(S));
+  const mp = await perms(M);
+  check("manager starts with old rights", mp.length === 9 && !mp.includes("clients_archive") && !mp.includes("tasks_archive"), mp);
+  check("partner has everything", (await perms(P)).length === 11);
+  r = await as(M, `select public.set_role_permission('staff','clients_edit',true)`); check("manager cannot change permissions", !!r.error, r);
+  r = await as(S, `insert into role_permissions (role, permission, allowed) values ('staff','tasks_all',true)`); check("staff cannot write permissions", !!r.error, r);
+  r = await as(P, `insert into role_permissions (role, permission, allowed) values ('partner','tasks_all',false)`); check("partner role cannot be limited", !!r.error, r);
+  r = await as(P, `select public.set_role_permission('staff','nonsense',true)`); check("unknown permission refused", !!r.error, r);
+
+  r = await as(P, `select public.set_role_permission('staff','clients_edit',true)`); check("partner sets a tick", !r.error, r);
+  r = await as(S, `insert into clients (name) values ('Staff client') returning id`); check("ticked staff adds client", r.rows?.length === 1, r);
+  const SC = r.rows?.[0]?.id;
+  await as(P, `select public.set_role_permission('staff','clients_edit',false)`);
+  r = await as(S, `update clients set name='x' where id='${SC}' returning id`); check("unticked staff cannot edit client", !r.rows?.length, r);
+  r = await as(O, `select count(*)::int n from role_permissions`); check("other firm cannot see our ticks", r.rows?.[0].n === 0, r);
+
+  await as(P, `select public.set_role_permission('manager','clients_archive',true)`);
+  await as(P, `select public.set_role_permission('manager','clients_edit',false)`);
+  r = await as(M, `update clients set is_deleted=true where id='${SC}' returning id`); check("manager with archive tick archives client", r.rows?.length === 1, r);
+  r = await as(M, `update clients set name='renamed' where id='${SC}'`); check("archive tick alone cannot edit client", !!r.error, r);
+  await as(P, `select public.set_role_permission('manager','clients_archive',false)`);
+  await as(P, `select public.set_role_permission('manager','clients_edit',true)`);
+  r = await as(M, `update clients set is_deleted=false where id='${SC}'`); check("manager without tick cannot unarchive", !!r.error, r);
+
+  const allTasks = (await as(P, `select count(*)::int n from tasks`)).rows[0].n;
+  await as(P, `select public.set_role_permission('staff','tasks_all',true)`);
+  r = await as(S, `select count(*)::int n from tasks`); check("staff with tasks_all sees all tasks", r.rows?.[0].n === allTasks, r);
+  await as(P, `select public.set_role_permission('staff','tasks_all',false)`);
+  r = await as(S, `select count(*)::int n from tasks`); check("staff without tasks_all sees fewer", r.rows?.[0].n < allTasks, r);
+
+  r = await as(S, `insert into tasks (title, assigned_to) values ('perm test','${S}') returning id`); const PT = r.rows[0].id;
+  await as(S, `update tasks set status='in_progress' where id='${PT}'`);
+  await as(S, `update tasks set status='ready_for_review' where id='${PT}'`);
+  r = await as(S, `update tasks set status='filed' where id='${PT}'`); check("staff cannot file by default", !!r.error, r);
+  await as(P, `select public.set_role_permission('staff','tasks_close',true)`);
+  r = await as(S, `update tasks set status='filed' where id='${PT}' returning status`); check("staff with tasks_close files", r.rows?.[0]?.status === "filed", r);
+  await as(P, `select public.set_role_permission('staff','tasks_close',false)`);
+  await as(P, `select public.set_role_permission('manager','tasks_close',false)`);
+  r = await as(M, `update tasks set status='in_progress' where id='${PT}'`); check("manager without tasks_close cannot reopen", !!r.error, r);
+  await as(P, `select public.set_role_permission('manager','tasks_close',true)`);
+
+  r = await as(S, `update tasks set assigned_to='${S2}' where id='${PT}'`); check("staff cannot reassign by default", !!r.error, r);
+  await as(P, `select public.set_role_permission('staff','tasks_assign',true)`);
+  check("tasks_assign needs tasks_all", !(await perms(S)).includes("tasks_assign"));
+  await as(P, `select public.set_role_permission('staff','tasks_all',true)`);
+  r = await as(S, `update tasks set assigned_to='${S2}' where id='${PT}'`); r = await as(S2, `select id from tasks where id='${PT}'`); check("staff with tasks_assign reassigns", r.rows?.length === 1, r);
+  await as(P, `select public.set_role_permission('staff','tasks_assign',false)`);
+  await as(P, `select public.set_role_permission('staff','tasks_all',false)`);
+
+  r = await as(S, `select public.save_due_date('${DD2}', '2027-01-22', null, null)`); check("staff cannot edit calendar by default", !!r.error, r);
+  await as(P, `select public.set_role_permission('staff','compliance_setup',true)`);
+  r = await as(S, `select public.save_due_date('${DD2}', '2027-01-23', null, 'perm test') n`);
+  check("staff with compliance_setup edits calendar, moving others' recurring tasks", !r.error, r);
+  await as(P, `select public.set_role_permission('staff','compliance_setup',false)`);
+  r = await as(S, `select * from public.generate_recurring_tasks(true)`); check("staff cannot generate by default", !!r.error, r);
+  check("ticks back to start", (await perms(S)).length === 0 && (await perms(M)).length === 9);
 }
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);

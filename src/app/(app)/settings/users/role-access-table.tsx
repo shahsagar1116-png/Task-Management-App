@@ -1,8 +1,10 @@
-import { ROLES, ROLE_LABELS } from "@/lib/roles";
-import { ROLE_ACCESS, type Access } from "@/lib/role-access";
+import { ROLES, ROLE_LABELS, type Role } from "@/lib/roles";
+import { ROLE_ACCESS, accessFor, type Access } from "@/lib/role-access";
+import type { Permission } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
+import { PermissionToggle } from "./permission-toggle";
 
-function Cell({ value }: { value: Access }) {
+export function AccessMark({ value }: { value: Access }) {
   if (value === true)
     return (
       <span className="inline-flex size-6 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200" title="Allowed">
@@ -28,16 +30,25 @@ function Cell({ value }: { value: Access }) {
   );
 }
 
-/** Read-only comparison of what a partner, manager and staff member can do. */
-export function RoleAccessTable() {
+/**
+ * What a partner, manager and staff member can do. With `editable`, the
+ * Manager and Staff cells of rows that follow a permission are switches.
+ */
+export function RoleAccessTable({
+  ticks,
+  editable = false,
+}: {
+  ticks: Record<Role, Set<Permission>>;
+  editable?: boolean;
+}) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[620px] text-left text-sm">
+      <table className="w-full min-w-[640px] text-left text-sm">
         <thead>
           <tr className="border-b border-slate-200">
             <th className="py-2.5 pr-4 font-medium text-muted-foreground">What they can do</th>
             {ROLES.map((r) => (
-              <th key={r} className="w-[19%] px-2 py-2.5 text-center font-semibold text-slate-900">
+              <th key={r} className="w-[17%] px-2 py-2.5 text-center font-semibold text-slate-900">
                 {ROLE_LABELS[r]}
               </th>
             ))}
@@ -55,12 +66,32 @@ export function RoleAccessTable() {
             </tr>
             {group.rows.map((row, i) => (
               <tr key={row.action} className={cn(i > 0 && "border-t border-slate-100")}>
-                <td className="py-2.5 pr-4 pl-3 text-slate-700">{row.action}</td>
-                {ROLES.map((r) => (
-                  <td key={r} className="px-2 py-2.5 text-center">
-                    <Cell value={row[r]} />
-                  </td>
-                ))}
+                <td className="py-2.5 pr-4 pl-3">
+                  <div className="text-slate-700">{row.action}</div>
+                  {row.hint && <div className="mt-0.5 text-xs text-muted-foreground">{row.hint}</div>}
+                </td>
+                {ROLES.map((r) => {
+                  const value = accessFor(row, r, ticks[r]);
+                  if (!editable || r === "partner" || row.perm === undefined)
+                    return (
+                      <td key={r} className="px-2 py-2.5 text-center">
+                        <AccessMark value={value} />
+                      </td>
+                    );
+                  const blockedBy = row.needs && !ticks[r].has(row.needs) ? row.needs : null;
+                  return (
+                    <td key={r} className="px-2 py-2.5 text-center">
+                      <PermissionToggle
+                        role={r}
+                        perm={row.perm}
+                        on={ticks[r].has(row.perm)}
+                        offText={row.offText}
+                        disabledReason={blockedBy ? "Turn on “See and work on all tasks” first" : undefined}
+                        label={`${ROLE_LABELS[r]}: ${row.action}`}
+                      />
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>
@@ -69,3 +100,4 @@ export function RoleAccessTable() {
     </div>
   );
 }
+

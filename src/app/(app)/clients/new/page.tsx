@@ -1,4 +1,4 @@
-import { requireSession } from "@/lib/session";
+import { requireSession, can } from "@/lib/session";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NotAllowed } from "../../not-allowed";
 import { ClientForm } from "../client-form";
@@ -10,7 +10,7 @@ export const metadata = { title: "Add client" };
 
 export default async function NewClientPage() {
   const session = await requireSession();
-  if (session.user.role === "staff") return <NotAllowed who="a partner or manager" />;
+  if (!can(session, "clients_edit")) return <NotAllowed who="someone allowed to add and edit clients" />;
   const [staff, groups, format] = await Promise.all([firmStaff(), firmGroups(), firmCodeFormat()]);
   const supabase = await createClient();
   const { data: codes } = await supabase.from("clients").select("client_code").eq("is_deleted", false).not("client_code", "is", null);

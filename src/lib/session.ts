@@ -3,10 +3,13 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import type { AppUser, Role } from "@/lib/roles";
+import { defaultPermission, isPermission, PERMISSIONS, type Permission } from "@/lib/permissions";
 
 export type Session = {
   user: AppUser;
   firmName: string;
+  /** What this person may do, from the role ticks on the Users page. */
+  perms: Set<Permission>;
 };
 
 // The signed-in user's row from public.users, or null if not signed in or not
@@ -20,17 +23,29 @@ export const getSession = cache(async (): Promise<Session | null> => {
   const userId = auth?.claims?.sub;
   if (!userId) return null;
 
-  // One query for the user and their firm name, instead of two in a row.
-  const { data: row } = await supabase
-    .from("users")
-    .select("id, firm_id, name, email, mobile, role, active, created_at, firms(name)")
-    .eq("id", userId)
-    .eq("is_deleted", false)
-    .maybeSingle<AppUser & { firms: { name: string } | null }>();
+  // The user with their firm name, and their permissions, at the same time.
+  const [{ data: row }, { data: permList, error: permError }] = await Promise.all([
+    supabase
+      .from("users")
+      .select("id, firm_id, name, email, mobile, role, active, created_at, firms(name)")
+      .eq("id", userId)
+      .eq("is_deleted", false)
+      .maybeSingle<AppUser & { firms: { name: string } | null }>(),
+    supabase.rpc("my_permissions"),
+  ]);
   if (!row || !row.active) return null;
 
   const { firms, ...user } = row;
-  return { user, firmName: firms?.name ?? "" };
+  // If the database is older than the permission settings, fall back to the
+  // starting rules for the role.
+  const perms = new Set<Permission>(
+    user.role === "partner"
+      ? PERMISSIONS
+      : permError
+        ? PERMISSIONS.filter((p) => defaultPermission(user.role, p))
+        : ((permList as unknown[] | null) ?? []).filter(isPermission),
+  );
+  return { user, firmName: firms?.name ?? "", perms };
 });
 
 export async function requireSession(): Promise<Session> {
@@ -42,4 +57,9 @@ export async function requireSession(): Promise<Session> {
 /** True when the signed-in user has one of the given roles. */
 export function hasRole(session: Session, roles: Role[]): boolean {
   return roles.includes(session.user.role);
+}
+
+/** True when the signed-in user may do this (partner: always). */
+export function can(session: Session, perm: Permission): boolean {
+  return session.perms.has(perm);
 }

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { MobileCollapse } from "@/components/ui/mobile-collapse";
-import { requireSession } from "@/lib/session";
+import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { listComplianceTypes } from "@/lib/compliance-db";
 import { fyStartYear, periodsForFy, todayIst } from "@/lib/compliance";
@@ -39,7 +39,7 @@ export default async function TasksPage({
   const clientsP = clientOptions();
   const typesP = listComplianceTypes(supabase);
   const [session, params] = await Promise.all([sessionP, searchParams]);
-  const isManager = session.user.role !== "staff";
+  const seesAll = can(session, "tasks_all");
   const f = parseFilters(params, session);
   const today = todayIst();
 
@@ -88,7 +88,7 @@ export default async function TasksPage({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">{isManager ? "Tasks" : "My tasks"}</h1>
+        <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">{seesAll ? "Tasks" : "My tasks"}</h1>
         <div className="flex rounded-xl bg-slate-200/60 p-1 text-sm">
           {(["list", "board"] as const).map((v) => (
             <Link
@@ -104,7 +104,7 @@ export default async function TasksPage({
           <Link href="/tasks/new" className={buttonVariants()}>
             New task
           </Link>
-          {isManager && (
+          {can(session, "generate_tasks") && (
             <Link href="/tasks/generate" className={buttonVariants({ variant: "outline" })}>
               Generate tasks
             </Link>
@@ -168,7 +168,7 @@ export default async function TasksPage({
                 <option value="done">Completed this month</option>
               </Select>
             </div>
-            {isManager && (
+            {seesAll && (
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="staff">Assigned to</Label>
                 <Select id="staff" name="staff" defaultValue={f.staff}>
@@ -223,7 +223,7 @@ export default async function TasksPage({
                 ))}
               </Select>
             </div>
-            {session.user.role === "partner" && (
+            {can(session, "tasks_archive") && (
               <label className="flex items-end gap-2 pb-2 text-sm">
                 <input type="checkbox" name="deleted" value="1" defaultChecked={f.deleted} />
                 Show archived tasks
@@ -254,7 +254,8 @@ export default async function TasksPage({
         <TaskTable
           rows={rows}
           today={today}
-          isManager={isManager}
+          canAssign={can(session, "tasks_assign")}
+          canClose={can(session, "tasks_close")}
           users={users.filter((u) => u.active).map((u) => ({ id: u.id, name: u.name }))}
           emptyText={hasFilters(f) ? "No tasks match these filters." : "No open tasks. Click “New task” to add one."}
         />

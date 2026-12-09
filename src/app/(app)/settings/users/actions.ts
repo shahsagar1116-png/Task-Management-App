@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { getSession } from "@/lib/session";
 import { isRole } from "@/lib/roles";
+import { isEditableRole, isPermission } from "@/lib/permissions";
 
 export type ActionState = { error?: string; message?: string };
 
@@ -98,4 +99,21 @@ export async function setActive(formData: FormData): Promise<void> {
     ban_duration: active ? "none" : BAN_FOREVER,
   });
   revalidatePath("/settings/users");
+}
+
+/** Partner: turn one permission on or off for the Manager or Staff role. */
+export async function setRolePermission(formData: FormData): Promise<void> {
+  const session = await partnerSession();
+  if (!session) return;
+  const role = formData.get("role");
+  const perm = formData.get("perm");
+  if (!isEditableRole(role) || !isPermission(perm)) return;
+  const supabase = await createClient();
+  await supabase.rpc("set_role_permission", {
+    p_role: role,
+    p_perm: perm,
+    p_allowed: formData.get("allowed") === "true",
+  });
+  // Menus and buttons change for everyone with that role.
+  revalidatePath("/", "layout");
 }

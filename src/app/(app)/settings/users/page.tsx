@@ -8,22 +8,34 @@ import { Select } from "@/components/ui/input";
 import { NotAllowed } from "../../not-allowed";
 import { AddUserForm } from "./add-user-form";
 import { RoleAccessTable } from "./role-access-table";
+import { roleTicks } from "@/lib/permissions";
 import { changeRole, setActive } from "./actions";
 
 export const metadata = { title: "Users" };
 
 export default async function UsersPage() {
-  const session = await requireSession();
-  if (session.user.role !== "partner") return <NotAllowed who="a partner" />;
-
   const supabase = await createClient();
-  const { data: users, error } = await supabase
-    .from("users")
-    .select("id, firm_id, name, email, mobile, role, active, created_at")
-    .eq("is_deleted", false)
-    .order("active", { ascending: false })
-    .order("name")
-    .returns<AppUser[]>();
+  const [session, { data: users, error }, { data: saved, error: permError }] = await Promise.all([
+    requireSession(),
+    supabase
+      .from("users")
+      .select("id, firm_id, name, email, mobile, role, active, created_at")
+      .eq("is_deleted", false)
+      .order("active", { ascending: false })
+      .order("name")
+      .returns<AppUser[]>(),
+    supabase
+      .from("role_permissions")
+      .select("role, permission, allowed")
+      .eq("is_deleted", false)
+      .returns<{ role: string; permission: string; allowed: boolean }[]>(),
+  ]);
+  if (session.user.role !== "partner") return <NotAllowed who="a partner" />;
+  const ticks = {
+    partner: roleTicks("partner", saved ?? []),
+    manager: roleTicks("manager", saved ?? []),
+    staff: roleTicks("staff", saved ?? []),
+  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -118,12 +130,18 @@ export default async function UsersPage() {
         <CardHeader>
           <CardTitle>What each role can do</CardTitle>
           <CardDescription>
-            These rules are enforced by the database, not just hidden on screen. Change a person&apos;s role in
-            the Team list above.
+            Click a switch to allow or block something for everyone with that role. It takes effect at once, and
+            the database enforces it, not just the screens. A partner can always do everything. To change one
+            person&apos;s role, use the Team list above.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <RoleAccessTable />
+          {permError && (
+            <p className="mb-3 text-sm text-destructive">
+              The switches need the latest database update (0013_role_permissions.sql). Showing the starting rules.
+            </p>
+          )}
+          <RoleAccessTable ticks={ticks} editable={!permError} />
         </CardContent>
       </Card>
     </div>

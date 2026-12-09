@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requireSession } from "@/lib/session";
+import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { GENERATE_DAYS_AHEAD, fillCalendar, generateTasks, listComplianceTypes } from "@/lib/compliance-db";
 import { formatDate } from "@/lib/format";
@@ -25,7 +25,7 @@ function formatTime(at: string): string {
 
 export default async function GenerateTasksPage({ searchParams }: { searchParams: Promise<Params> }) {
   const session = await requireSession();
-  if (session.user.role === "staff") return <NotAllowed who="a partner or manager" />;
+  if (!can(session, "generate_tasks")) return <NotAllowed who="someone allowed to generate tasks" />;
   const sp = await searchParams;
   const created = one(sp.created);
   const actionError = one(sp.error);

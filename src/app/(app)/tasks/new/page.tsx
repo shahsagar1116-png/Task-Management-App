@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requireSession } from "@/lib/session";
+import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { listComplianceTypes } from "@/lib/compliance-db";
 import { defaultStartPeriod, periodOptions } from "@/lib/compliance";
@@ -22,12 +22,12 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
           ← Tasks
         </Link>
         <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">New task</h1>
-        {session.user.role === "staff" && (
+        {!can(session, "tasks_assign") && (
           <p className="text-sm text-muted-foreground">The task will be assigned to you.</p>
         )}
       </div>
       <TaskForm
-        isManager={session.user.role !== "staff"}
+        canAssign={can(session, "tasks_assign")}
         clients={clients.map((c) => ({ id: c.id, label: c.client_code ? `${c.name} (${c.client_code})` : c.name, staff: c.default_staff_id }))}
         types={types.map((t) => ({
           id: t.id,

@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { todayIst } from "@/lib/compliance";
 import { CLOSED_STATUSES, OPEN_STATUSES, addDays, endOfWeek, isTaskStatus, type Priority, type TaskStatus } from "@/lib/tasks";
 import type { Session } from "@/lib/session";
+import { can } from "@/lib/session";
 
 export type TaskFilters = {
   q: string;
@@ -57,12 +58,12 @@ export function parseFilters(params: Params, session: Session): TaskFilters {
   return {
     q: one(params.q).trim().slice(0, 100),
     status: isTaskStatus(status) || ["closed", "all"].includes(status) ? (status as TaskFilters["status"]) : "open",
-    staff: session.user.role === "staff" ? "" : staff === "none" || UUID.test(staff) ? staff : "",
+    staff: !can(session, "tasks_all") ? "" : staff === "none" || UUID.test(staff) ? staff : "",
     client: UUID.test(one(params.client)) ? one(params.client) : "",
     compliance: compliance === "adhoc" || UUID.test(compliance) ? compliance : "",
     period: one(params.period).trim().slice(0, 30),
     due: (DUE_FILTERS as readonly string[]).includes(due) ? (due as TaskFilters["due"]) : "",
-    deleted: one(params.deleted) === "1" && session.user.role === "partner",
+    deleted: one(params.deleted) === "1" && can(session, "tasks_archive"),
     view: one(params.view) === "board" ? "board" : "list",
     page: Math.max(1, Number.parseInt(one(params.page), 10) || 1),
   };

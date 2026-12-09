@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireSession } from "@/lib/session";
+import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/format";
 import { todayIst } from "@/lib/compliance";
@@ -137,10 +137,11 @@ export default async function TaskPage({
       >(),
     templatesForSending(supabase),
   ]);
-  const role = session.user.role;
-  const isManager = role !== "staff";
-  // Row Level Security hides other people's tasks from staff.
-  if (!t || (t.is_deleted && role !== "partner")) notFound();
+  const canAssign = can(session, "tasks_assign");
+  const canClose = can(session, "tasks_close");
+  const canArchive = can(session, "tasks_archive");
+  // Row Level Security hides other people's tasks unless "see all tasks" is ticked.
+  if (!t || (t.is_deleted && !canArchive)) notFound();
   const name = new Map(users.map((u) => [u.id, u.name]));
   const active = users.filter((u) => u.active);
   const today = todayIst();
@@ -199,7 +200,7 @@ export default async function TaskPage({
               {t.clients?.name && <span>{t.clients.name}</span>}
             </div>
           </div>
-        {role === "partner" && (
+        {canArchive && (
           <form action={setTaskDeleted} className="sm:ml-auto">
             <input type="hidden" name="id" value={t.id} />
             <input type="hidden" name="deleted" value={String(!t.is_deleted)} />
@@ -243,11 +244,11 @@ export default async function TaskPage({
                   key={t.status}
                   id={t.id}
                   current={t.status}
-                  options={nextStatuses(t.status, isManager)}
+                  options={nextStatuses(t.status, canClose)}
                   needsAck={!!t.compliance_types?.requires_ack}
                   ack={t.acknowledgement_no ?? ""}
                   today={today}
-                  isManager={isManager}
+                  canClose={canClose}
                 />
               </CardContent>
             </Card>
@@ -283,7 +284,7 @@ export default async function TaskPage({
                     <span className="ml-auto text-xs text-muted-foreground">
                       {d.received ? `Received ${formatDate(d.received_on)}` : "Pending"}
                     </span>
-                    {role === "partner" && canEdit && (
+                    {canArchive && canEdit && (
                       <form action={removeDocument}>
                         <input type="hidden" name="doc_id" value={d.id} />
                         <input type="hidden" name="task_id" value={t.id} />
@@ -307,8 +308,9 @@ export default async function TaskPage({
               <CardContent>
                 <DetailsForm
                   id={t.id}
-                  isManager={isManager}
-                  dueLocked={!isManager && t.source === "recurring"}
+                  canAssign={canAssign}
+                  canClose={canClose}
+                  dueLocked={!canAssign && t.source === "recurring"}
                   today={today}
                   values={{
                     title: t.title,

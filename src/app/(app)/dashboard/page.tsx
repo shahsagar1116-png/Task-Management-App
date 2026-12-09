@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { requireSession } from "@/lib/session";
+import { can, requireSession } from "@/lib/session";
+import { ROLE_ACCESS, accessFor } from "@/lib/role-access";
 import { createClient } from "@/lib/supabase/server";
-import { ROLE_LABELS, type Role } from "@/lib/roles";
+import { ROLE_LABELS } from "@/lib/roles";
 import { listComplianceTypes } from "@/lib/compliance-db";
 import { fyLabel, fyStartYear, periodsForFy, todayIst } from "@/lib/compliance";
 import { EMPTY_SUMMARY, GRID_LABELS, buildGrid, type DashboardSummary, type GridClient, type GridTask } from "@/lib/dashboard";
@@ -18,17 +19,6 @@ import { IconAlert, IconArrowRight, IconCheckCircle, IconClock, IconEye, IconHou
 
 export const metadata = { title: "Dashboard" };
 
-// What each role may do (spec Section 2). Shown so testers can check the rules.
-const PERMISSIONS: { action: string; allowed: Record<Role, string> }[] = [
-  { action: "Add or remove users", allowed: { partner: "Yes", manager: "No", staff: "No" } },
-  { action: "Add, edit, import clients", allowed: { partner: "Yes", manager: "Yes", staff: "No" } },
-  { action: "Edit compliance mapping and due dates", allowed: { partner: "Yes", manager: "Yes", staff: "No" } },
-  { action: "See tasks", allowed: { partner: "All", manager: "All", staff: "Own tasks only" } },
-  { action: "Create and assign tasks", allowed: { partner: "Yes", manager: "Yes", staff: "Own tasks only" } },
-  { action: "Change task status", allowed: { partner: "Yes", manager: "Yes", staff: "Own tasks, up to Ready for review" } },
-  { action: "Mark task Filed / Completed", allowed: { partner: "Yes", manager: "Yes", staff: "No" } },
-  { action: "Archive clients or tasks", allowed: { partner: "Yes (can unarchive)", manager: "No", staff: "No" } },
-];
 
 type FollowUpRow = {
   id: string;
@@ -70,7 +60,7 @@ export default async function DashboardPage({
       .returns<FollowUpRow[]>(),
   ]);
   const { user } = session;
-  const isManager = user.role !== "staff";
+  const isManager = can(session, "tasks_all");
   const summary: DashboardSummary = (summaryRes.data as DashboardSummary | null) ?? EMPTY_SUMMARY;
   const userName = new Map(users.map((u) => [u.id, u.name]));
 
@@ -443,12 +433,15 @@ export default async function DashboardPage({
           What you can do as {ROLE_LABELS[user.role].toLowerCase()}
         </summary>
         <ul className="mt-2 divide-y">
-          {PERMISSIONS.map((p) => (
-            <li key={p.action} className="flex justify-between gap-4 py-2">
-              <span>{p.action}</span>
-              <span className="font-medium">{p.allowed[user.role]}</span>
-            </li>
-          ))}
+          {ROLE_ACCESS.flatMap((g) => g.rows).map((row) => {
+            const v = accessFor(row, user.role, session.perms);
+            return (
+              <li key={row.action} className="flex justify-between gap-4 py-2">
+                <span>{row.action}</span>
+                <span className="font-medium">{v === true ? "Yes" : v === false ? "No" : v}</span>
+              </li>
+            );
+          })}
         </ul>
       </details>
     </div>

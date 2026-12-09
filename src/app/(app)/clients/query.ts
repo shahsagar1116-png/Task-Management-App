@@ -2,6 +2,7 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { CLIENT_COLUMNS, CLIENT_TYPES, DEFAULT_CODE_FORMAT, type Client, type ClientType, type CodeFormat } from "@/lib/clients";
 import type { Session } from "@/lib/session";
+import { can } from "@/lib/session";
 
 export type ClientFilters = {
   q: string;
@@ -25,9 +26,9 @@ export function parseFilters(params: Params, session: Session): ClientFilters {
     type: (CLIENT_TYPES as readonly string[]).includes(type) ? (type as ClientType) : "",
     group: one(params.group).trim(),
     staff: one(params.staff),
-    // Only a partner sees deleted clients (to restore them).
+    // Only someone who may archive clients sees archived ones (to restore them).
     status:
-      status === "inactive" || status === "all" || (status === "deleted" && session.user.role === "partner")
+      status === "inactive" || status === "all" || (status === "deleted" && can(session, "clients_archive"))
         ? status
         : "active",
     page: Math.max(1, Number.parseInt(one(params.page), 10) || 1),

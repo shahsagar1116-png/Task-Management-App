@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Avatar, Person } from "@/components/ui/avatar";
 import { MobileCollapse } from "@/components/ui/mobile-collapse";
-import { requireSession } from "@/lib/session";
+import { requireSession, can } from "@/lib/session";
 import { CLIENT_TYPES, CLIENT_TYPE_LABELS } from "@/lib/clients";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -34,12 +34,13 @@ export default async function ClientsPage({
   const staffP = firmStaff();
   const groupsP = firmGroups();
   const [session, params] = await Promise.all([requireSession(), searchParams]);
-  const role = session.user.role;
-  const canEdit = role === "partner" || role === "manager";
+  const canEdit = can(session, "clients_edit");
+  const canExport = can(session, "clients_export");
+  const canArchive = can(session, "clients_archive");
   const f = parseFilters(params, session);
   const deletedNotice = params.deleted === "1";
 
-  const [{ clients, count, error }, staff, groups] = await Promise.all([findClients(f, { partner: role === "partner" }), staffP, groupsP]);
+  const [{ clients, count, error }, staff, groups] = await Promise.all([findClients(f, { partner: canArchive }), staffP, groupsP]);
   const staffName = new Map(staff.map((s) => [s.id, s.name]));
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
   const firstShown = count === 0 ? 0 : (f.page - 1) * PAGE_SIZE + 1;
@@ -56,17 +57,23 @@ export default async function ClientsPage({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">Clients</h1>
-        {canEdit && (
+        {(canEdit || canExport) && (
           <div className="ml-auto flex flex-wrap gap-2">
-            <Link href="/clients/new" className={buttonVariants()}>
-              Add client
-            </Link>
-            <Link href="/clients/import" className={buttonVariants({ variant: "outline" })}>
-              Import from Excel
-            </Link>
-            <a href={filterUrl("/clients/export", { ...f, page: 1 })} className={buttonVariants({ variant: "outline" })}>
-              Export to Excel
-            </a>
+            {canEdit && (
+              <>
+                <Link href="/clients/new" className={buttonVariants()}>
+                  Add client
+                </Link>
+                <Link href="/clients/import" className={buttonVariants({ variant: "outline" })}>
+                  Import from Excel
+                </Link>
+              </>
+            )}
+            {canExport && (
+              <a href={filterUrl("/clients/export", { ...f, page: 1 })} className={buttonVariants({ variant: "outline" })}>
+                Export to Excel
+              </a>
+            )}
           </div>
         )}
       </div>
@@ -119,7 +126,7 @@ export default async function ClientsPage({
                 <option value="all">All</option>
                 <option value="active">Active</option>
                 <option value="inactive">Inactive</option>
-                {role === "partner" && <option value="deleted">Archived</option>}
+                {canArchive && <option value="deleted">Archived</option>}
               </Select>
             </div>
             <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-6">

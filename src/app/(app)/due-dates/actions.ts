@@ -3,18 +3,19 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getSession } from "@/lib/session";
+import { getSession, can } from "@/lib/session";
+import type { Permission } from "@/lib/permissions";
 import { defaultFillYears } from "@/lib/compliance";
 import { fillCalendar, listComplianceTypes } from "@/lib/compliance-db";
 
-async function editorSession() {
+async function editorSession(perm: Permission) {
   const session = await getSession();
-  return session && (session.user.role === "partner" || session.user.role === "manager") ? session : null;
+  return session && can(session, perm) ? session : null;
 }
 
 /** Adds default dates for last, this and next financial year (S4). Existing dates are kept. */
 export async function fillCalendarAction(): Promise<void> {
-  const session = await editorSession();
+  const session = await editorSession("compliance_setup");
   if (!session) redirect("/due-dates");
   const supabase = await createClient();
   const { types } = await listComplianceTypes(supabase);
@@ -39,8 +40,8 @@ export async function saveDueDate(_prev: DueDateFormState, formData: FormData): 
     extended_due_date: String(formData.get("extended_due_date") ?? "").trim(),
     notes: String(formData.get("notes") ?? "").trim().slice(0, 500),
   };
-  const session = await editorSession();
-  if (!session) return { errors: ["Only a partner or manager can change due dates."], values };
+  const session = await editorSession("compliance_setup");
+  if (!session) return { errors: ["Your role is not allowed to change due dates."], values };
 
   const errors: string[] = [];
   if (!DATE.test(values.due_date)) errors.push("Enter the due date.");
