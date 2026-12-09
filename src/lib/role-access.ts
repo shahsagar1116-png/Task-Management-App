@@ -1,75 +1,95 @@
-// What each role can do, shown as a comparison table on the Users page.
-// This is a plain-words copy of the real rules: the database (Row Level
-// Security and triggers in supabase/migrations) and the page checks enforce
-// them. When a permission changes there, change this list too.
+// What each role can do, shown as a comparison table on the Users page (where a
+// partner ticks what Manager and Staff may do) and on the dashboard.
+// Rows with a `perm` follow the ticks; the database enforces them
+// (0013_role_permissions.sql). Rows without one are fixed rules.
 
 import type { Role } from "./roles";
+import type { Permission } from "./permissions";
 
 /** true = allowed, false = not allowed, text = allowed with a limit. */
 export type Access = true | false | string;
 
-export type AccessRow = { action: string } & Record<Role, Access>;
+export type AccessRow = {
+  action: string;
+  /** Short help under the action. */
+  hint?: string;
+} & (
+  | { perm: Permission; /** Shown instead of a cross when not ticked. */ offText?: string; needs?: Permission }
+  | { perm?: undefined; fixed: Record<Role, Access> }
+);
 export type AccessGroup = { title: string; rows: AccessRow[] };
+
+const PARTNER_ONLY: Record<Role, Access> = { partner: true, manager: false, staff: false };
+const EVERYONE: Record<Role, Access> = { partner: true, manager: true, staff: true };
 
 export const ROLE_ACCESS: AccessGroup[] = [
   {
-    title: "Users and firm settings",
-    rows: [
-      { action: "Add users, change roles, deactivate users", partner: true, manager: false, staff: false },
-      { action: "Firm settings (client code format, morning emails, auto reminders)", partner: true, manager: false, staff: false },
-      { action: "Edit WhatsApp / email message templates", partner: true, manager: true, staff: false },
-    ],
-  },
-  {
     title: "Clients",
     rows: [
-      { action: "See the client list and client pages", partner: true, manager: true, staff: true },
-      { action: "Add and edit clients", partner: true, manager: true, staff: false },
-      { action: "Import clients from Excel", partner: true, manager: true, staff: false },
-      { action: "Export the client list to Excel", partner: true, manager: true, staff: false },
-      { action: "Archive and unarchive clients", partner: true, manager: false, staff: false },
+      { action: "See the client list and client pages", fixed: EVERYONE },
+      { action: "Add, edit and import clients", perm: "clients_edit" },
+      { action: "Export the client list to Excel", perm: "clients_export" },
+      { action: "Archive and unarchive clients", perm: "clients_archive" },
     ],
   },
   {
     title: "Compliances and due dates",
     rows: [
-      { action: "Map compliances to clients (one by one or in bulk)", partner: true, manager: true, staff: false },
-      { action: "Add and edit compliance types and checklists", partner: true, manager: true, staff: false },
-      { action: "Edit the due-date calendar and enter extensions", partner: true, manager: true, staff: false },
-      { action: "Run \"Generate tasks\"", partner: true, manager: true, staff: false },
+      { action: "Map compliances to clients", hint: "One by one or in bulk", perm: "compliance_mapping" },
+      {
+        action: "Compliance types, checklists and due-date calendar",
+        hint: "Includes entering extensions",
+        perm: "compliance_setup",
+      },
+      { action: "Run \"Generate tasks\"", perm: "generate_tasks" },
+      { action: "Edit WhatsApp / email message templates", perm: "templates_edit" },
     ],
   },
   {
     title: "Tasks",
     rows: [
-      { action: "See tasks", partner: "All tasks", manager: "All tasks", staff: "Own tasks only" },
-      { action: "Create tasks", partner: "For anyone", manager: "For anyone", staff: "For self only" },
-      { action: "Reassign tasks", partner: true, manager: true, staff: false },
-      { action: "Change due date", partner: true, manager: true, staff: "Own manual tasks only" },
-      { action: "Move status up to \"Ready for review\"", partner: true, manager: true, staff: "Own tasks only" },
-      { action: "Mark \"Filed / Completed\" (with ARN)", partner: true, manager: true, staff: false },
-      { action: "Mark \"Not applicable\" or reopen a closed task", partner: true, manager: true, staff: false },
-      { action: "Change ARN or filing date after filing", partner: true, manager: true, staff: false },
-      { action: "Comments, tick and add checklist documents", partner: true, manager: true, staff: "Own tasks only" },
-      { action: "Remove a document from a checklist", partner: true, manager: false, staff: false },
-      { action: "Export tasks to Excel", partner: "All tasks", manager: "All tasks", staff: "Own tasks only" },
-      { action: "Archive and unarchive tasks", partner: true, manager: false, staff: false },
+      {
+        action: "See and work on all tasks",
+        hint: "Also the full-firm dashboard and all follow-ups",
+        perm: "tasks_all",
+        offText: "Own tasks only",
+      },
+      {
+        action: "Give work to others",
+        hint: "Create tasks for others, reassign, change any due date. Needs \"See and work on all tasks\"",
+        perm: "tasks_assign",
+        offText: "Own tasks only",
+        needs: "tasks_all",
+      },
+      {
+        action: "Mark \"Filed / Completed\" or \"Not applicable\"",
+        hint: "Also reopen a closed task and change the ARN or filing date",
+        perm: "tasks_close",
+      },
+      { action: "Archive and unarchive tasks", hint: "Also remove a document from a checklist", perm: "tasks_archive" },
+      { action: "Create own tasks, move status up to \"Ready for review\"", fixed: EVERYONE },
+      { action: "Comments, checklist ticks and follow-ups on own tasks", fixed: EVERYONE },
     ],
   },
   {
-    title: "Follow-ups",
+    title: "Users, firm settings and emails",
     rows: [
-      { action: "Send WhatsApp / email and log calls", partner: true, manager: true, staff: "Own tasks only" },
-      { action: "See follow-up history", partner: "All clients", manager: "All clients", staff: "Own tasks only" },
-    ],
-  },
-  {
-    title: "Dashboard and emails",
-    rows: [
-      { action: "Dashboard", partner: "Full firm", manager: "Full firm", staff: "Own workload" },
-      { action: "8 AM email: own overdue and due tasks", partner: true, manager: true, staff: true },
-      { action: "8 AM email: firm summary", partner: true, manager: false, staff: false },
-      { action: "In-app notices (assigned to you, sent back, ready for your review)", partner: true, manager: true, staff: true },
+      { action: "Add users, change roles, deactivate users", hint: "Always partner only", fixed: PARTNER_ONLY },
+      {
+        action: "Firm settings",
+        hint: "Client code format, morning emails, auto reminders. Always partner only",
+        fixed: PARTNER_ONLY,
+      },
+      { action: "8 AM email: firm summary", fixed: PARTNER_ONLY },
+      { action: "8 AM email: own overdue and due tasks", fixed: EVERYONE },
+      { action: "In-app notices", hint: "Assigned to you, sent back, ready for your review", fixed: EVERYONE },
     ],
   },
 ];
+
+/** What one role gets on one row, given that role's ticks. */
+export function accessFor(row: AccessRow, role: Role, ticks: Set<Permission>): Access {
+  if (row.perm === undefined) return row.fixed[role];
+  if (ticks.has(row.perm)) return true;
+  return row.offText ?? false;
+}

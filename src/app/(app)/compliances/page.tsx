@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requireSession } from "@/lib/session";
+import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { FREQUENCY_LABELS, describeRule } from "@/lib/compliance";
 import { listComplianceTypes } from "@/lib/compliance-db";
@@ -16,7 +16,7 @@ export default async function CompliancesPage({
   searchParams: Promise<{ saved?: string; added?: string; recalc?: string }>;
 }) {
   const session = await requireSession();
-  if (session.user.role === "staff") return <NotAllowed who="a partner or manager" />;
+  if (!can(session, "compliance_setup") && !can(session, "compliance_mapping")) return <NotAllowed who="someone allowed to set up or map compliances" />;
   const sp = await searchParams;
   const supabase = await createClient();
   const [{ types, error }, { data: maps }] = await Promise.all([
@@ -38,15 +38,21 @@ export default async function CompliancesPage({
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">Compliance types</h1>
         <div className="ml-auto flex flex-wrap gap-2">
-          <Link href="/compliances/bulk" className={buttonVariants()}>
-            Map to many clients
-          </Link>
-          <Link href="/due-dates" className={buttonVariants({ variant: "outline" })}>
-            Due-date calendar
-          </Link>
-          <Link href="/compliances/new" className={buttonVariants({ variant: "outline" })}>
-            Add compliance type
-          </Link>
+          {can(session, "compliance_mapping") && (
+            <Link href="/compliances/bulk" className={buttonVariants()}>
+              Map to many clients
+            </Link>
+          )}
+          {can(session, "compliance_setup") && (
+            <>
+              <Link href="/due-dates" className={buttonVariants({ variant: "outline" })}>
+                Due-date calendar
+              </Link>
+              <Link href="/compliances/new" className={buttonVariants({ variant: "outline" })}>
+                Add compliance type
+              </Link>
+            </>
+          )}
         </div>
       </div>
 
@@ -78,9 +84,13 @@ export default async function CompliancesPage({
                 <tr key={t.id} className="hover:bg-muted/40">
                   <td className="px-4 py-2 font-mono text-xs">{t.code}</td>
                   <td className="px-4 py-2">
-                    <Link href={`/compliances/${t.id}`} className="font-medium text-primary hover:underline">
-                      {t.name}
-                    </Link>
+                    {can(session, "compliance_setup") ? (
+                      <Link href={`/compliances/${t.id}`} className="font-medium text-primary hover:underline">
+                        {t.name}
+                      </Link>
+                    ) : (
+                      <span className="font-medium">{t.name}</span>
+                    )}
                   </td>
                   <td className="px-4 py-2">{t.category}</td>
                   <td className="px-4 py-2">

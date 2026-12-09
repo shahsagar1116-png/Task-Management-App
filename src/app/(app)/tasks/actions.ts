@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getSession, type Session } from "@/lib/session";
+import { can, getSession, type Session } from "@/lib/session";
 import { COMPLIANCE_TYPE_COLUMNS, parsePeriodLabel, periodKindFor, todayIst, type ComplianceType } from "@/lib/compliance";
 import {
   TASK_STATUS_LABELS,
@@ -18,7 +18,9 @@ import {
 const UUID = /^[0-9a-f-]{36}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const str = (fd: FormData, k: string, max = 500) => String(fd.get(k) ?? "").trim().slice(0, max);
-const isManager = (s: Session) => s.user.role === "partner" || s.user.role === "manager";
+// Role ticks on the Users page (the database checks the same).
+const canAssign = (s: Session) => can(s, "tasks_assign");
+const canClose = (s: Session) => can(s, "tasks_close");
 
 // ---------- Create a task (T3) -----------------------------------------------
 
@@ -44,8 +46,8 @@ export async function createTask(_prev: CreateState, fd: FormData): Promise<Crea
   for (const k of INPUT_FIELDS) v[k] = str(fd, k, k === "remarks" ? 2000 : 200);
   const session = await getSession();
   if (!session) return { errors: ["Please sign in again."], values: v };
-  // Staff create tasks for themselves only.
-  if (!isManager(session)) v.assigned_to = session.user.id;
+  // Without "give work to others", people create tasks for themselves only.
+  if (!canAssign(session)) v.assigned_to = session.user.id;
 
   const errors: string[] = [];
   if (!UUID.test(v.client_id ?? "")) errors.push("Choose the client.");
@@ -149,7 +151,7 @@ export async function saveTaskDetails(_prev: SimpleState, fd: FormData): Promise
     if (filed > todayIst()) return { error: "The filing date cannot be in the future." };
     changes.completed_on = filed;
   }
-  if (isManager(session)) {
+  if (canAssign(session)) {
     const assignee = str(fd, "assigned_to");
     const reviewer = str(fd, "reviewer_id");
     changes.assigned_to = UUID.test(assignee) ? assignee : null;
@@ -188,7 +190,7 @@ export async function changeStatus(_prev: SimpleState, fd: FormData): Promise<Si
   ]);
   if (!session) return { error: "Please sign in again." };
   if (!task) return { error: "This task could not be found." };
-  if (!canMove(task.status, to, isManager(session)))
+  if (!canMove(task.status, to, canClose(session)))
     return {
       error: `You cannot move this task from “${TASK_STATUS_LABELS[task.status]}” to “${TASK_STATUS_LABELS[to]}”.`,
     };
@@ -270,7 +272,7 @@ export async function removeDocument(fd: FormData): Promise<void> {
   if (!UUID.test(id) || !UUID.test(taskId)) return;
   const session = await getSession();
   // Removing is a delete, so it is for a partner (the database checks this too).
-  if (session?.user.role !== "partner") return;
+  if (!session || !can(session, "tasks_archive")) return;
   const supabase = await createClient();
   await supabase.from("task_documents").update({ is_deleted: true }).eq("id", id);
   revalidatePath(`/tasks/${taskId}`);
@@ -297,7 +299,7 @@ export async function setTaskDeleted(fd: FormData): Promise<void> {
   const id = str(fd, "id");
   const deleted = fd.get("deleted") === "true";
   const session = await getSession();
-  if (!session || session.user.role !== "partner" || !UUID.test(id)) redirect("/tasks");
+  if (!session || !can(session, "tasks_archive") || !UUID.test(id)) redirect("/tasks");
   const supabase = await createClient();
   await supabase.from("tasks").update({ is_deleted: deleted }).eq("id", id);
   revalidatePath("/tasks");
@@ -319,7 +321,7 @@ export async function bulkUpdate(prev: BulkState, fd: FormData): Promise<BulkSta
   const changes: Record<string, unknown> = {};
   let target: TaskStatus | null = null;
   if (op === "reassign" || op === "due") {
-    if (!isManager(session)) return { error: "Only a partner or manager can reassign tasks or change due dates.", n };
+    if (!canAssign(session)) return { error: "Your role is not allowed to reassign tasks or change due dates.", n };
     if (op === "reassign") {
       const to = str(fd, "assigned_to");
       if (!UUID.test(to)) return { error: "Choose who to assign the tasks to.", n };
@@ -358,7 +360,7 @@ export async function bulkUpdate(prev: BulkState, fd: FormData): Promise<BulkSta
   let done = 0;
   for (const t of rows ?? []) {
     if (target && t.status === target) continue;
-    if (target && !canMove(t.status, target, isManager(session))) {
+    if (target && !canMove(t.status, target, canClose(session))) {
       failures.push(`${t.title}: cannot move from “${TASK_STATUS_LABELS[t.status]}” to “${TASK_STATUS_LABELS[target]}”.`);
       continue;
     }

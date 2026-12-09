@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Avatar } from "@/components/ui/avatar";
 import { notFound } from "next/navigation";
-import { requireSession } from "@/lib/session";
+import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { CLIENT_COLUMNS, CLIENT_TYPE_LABELS, type Client } from "@/lib/clients";
 import { CLOSED_STATUSES, type TaskStatus } from "@/lib/tasks";
@@ -62,9 +62,8 @@ export default async function ClientPage({
     supabase.from("clients").select(CLIENT_COLUMNS).eq("id", id).maybeSingle<Client>(),
     firmStaff(),
   ]);
-  const role = session.user.role;
-  // Deleted clients are visible to partners only (to restore them).
-  if (!c || (c.is_deleted && role !== "partner")) notFound();
+  // Archived clients are visible only to those who may unarchive them.
+  if (!c || (c.is_deleted && !can(session, "clients_archive"))) notFound();
 
   const staffName = new Map(staff.map((s) => [s.id, s.name]));
 
@@ -94,12 +93,12 @@ export default async function ClientPage({
               New task
             </Link>
           )}
-          {role !== "staff" && !c.is_deleted && (
+          {can(session, "clients_edit") && !c.is_deleted && (
             <Link href={`/clients/${c.id}/edit`} className={buttonVariants({ variant: "outline" })}>
               Edit
             </Link>
           )}
-          {role === "partner" && <DeleteClientButton id={c.id} name={c.name} deleted={c.is_deleted} />}
+          {can(session, "clients_archive") && <DeleteClientButton id={c.id} name={c.name} deleted={c.is_deleted} />}
         </div>
         </div>
       </section>
@@ -127,7 +126,7 @@ export default async function ClientPage({
         <CardContent className="pt-6">
           {tab === "profile" && <Profile c={c} staffName={staffName} />}
           {tab === "compliances" &&
-            (role !== "staff" && !c.is_deleted ? (
+            (can(session, "compliance_mapping") && !c.is_deleted ? (
               <EditCompliances
                 clientId={c.id}
                 defaultStaff={c.default_staff_id}
@@ -137,7 +136,7 @@ export default async function ClientPage({
               <Compliances clientId={c.id} staffName={staffName} />
             ))}
           {(tab === "open" || tab === "completed") && (
-            <Tasks clientId={c.id} closed={tab === "completed"} staffName={staffName} isStaff={role === "staff"} />
+            <Tasks clientId={c.id} closed={tab === "completed"} staffName={staffName} isStaff={!can(session, "tasks_all")} />
           )}
           {tab === "followups" && <FollowUps clientId={c.id} staffName={staffName} />}
         </CardContent>

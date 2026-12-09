@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requireSession } from "@/lib/session";
+import { can, requireSession } from "@/lib/session";
 import { ROLE_LABELS } from "@/lib/roles";
 import { todayIst } from "@/lib/compliance";
 import { NavLink } from "./nav-link";
@@ -44,8 +44,9 @@ function longDate(iso: string) {
 }
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const [{ user, firmName }, unread] = await Promise.all([requireSession(), unreadNoticeCount()]);
-  const isManager = user.role !== "staff";
+  const [session, unread] = await Promise.all([requireSession(), unreadNoticeCount()]);
+  const { user, firmName } = session;
+  const isManager = can(session, "tasks_all");
 
   const groups = [
     {
@@ -59,9 +60,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     {
       title: "Setup",
       links: [
-        { href: "/compliances", label: "Compliances", icon: <IconCompliance />, show: isManager },
-        { href: "/due-dates", label: "Due dates", icon: <IconCalendar />, show: isManager },
-        { href: "/settings/templates", label: "Templates", icon: <IconTemplate />, show: isManager },
+        { href: "/compliances", label: "Compliances", icon: <IconCompliance />, show: can(session, "compliance_setup") || can(session, "compliance_mapping") },
+        { href: "/due-dates", label: "Due dates", icon: <IconCalendar />, show: can(session, "compliance_setup") },
+        { href: "/settings/templates", label: "Templates", icon: <IconTemplate />, show: can(session, "templates_edit") },
         // Hidden for others, and the page and database also refuse them.
         { href: "/settings/users", label: "Users", icon: <IconUsers />, show: user.role === "partner" },
         { href: "/settings/firm", label: "Firm settings", icon: <IconSettings />, show: user.role === "partner" },

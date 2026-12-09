@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getSession } from "@/lib/session";
+import { getSession, can } from "@/lib/session";
+import type { Permission } from "@/lib/permissions";
 import {
   COMPLIANCE_TYPE_COLUMNS,
   calendarForFy,
@@ -16,9 +17,9 @@ import {
 } from "@/lib/compliance";
 import { fillCalendar } from "@/lib/compliance-db";
 
-async function editorSession() {
+async function editorSession(perm: Permission) {
   const session = await getSession();
-  return session && (session.user.role === "partner" || session.user.role === "manager") ? session : null;
+  return session && can(session, perm) ? session : null;
 }
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -39,8 +40,8 @@ export async function saveComplianceType(_prev: TypeFormState, formData: FormDat
   const id = String(formData.get("id") ?? "");
   const recalc = formData.get("recalc") === "on";
 
-  const session = await editorSession();
-  if (!session) return { errors: ["Only a partner or manager can change compliance types."], values };
+  const session = await editorSession("compliance_setup");
+  if (!session) return { errors: ["Your role is not allowed to change compliance types."], values };
 
   const { record, errors } = checkTypeInput(values);
   if (errors.length) return { errors, values };
@@ -130,8 +131,8 @@ export type MappingFormState = { errors?: string[]; saved?: number };
 
 /** Saves which compliances apply to one client, who does each, and from / to which period. */
 export async function saveClientMappings(_prev: MappingFormState, formData: FormData): Promise<MappingFormState> {
-  const session = await editorSession();
-  if (!session) return { errors: ["Only a partner or manager can change compliance mapping."] };
+  const session = await editorSession("compliance_mapping");
+  if (!session) return { errors: ["Your role is not allowed to change compliance mapping."] };
   const clientId = String(formData.get("client_id") ?? "");
   if (!UUID.test(clientId)) return { errors: ["Client not found."] };
 
@@ -203,8 +204,8 @@ export type BulkFormState = { errors?: string[] };
 
 /** Applies one compliance to many clients in one step. */
 export async function bulkMap(_prev: BulkFormState, formData: FormData): Promise<BulkFormState> {
-  const session = await editorSession();
-  if (!session) return { errors: ["Only a partner or manager can change compliance mapping."] };
+  const session = await editorSession("compliance_mapping");
+  if (!session) return { errors: ["Your role is not allowed to change compliance mapping."] };
   const typeId = String(formData.get("type") ?? "");
   const assign = String(formData.get("assign") ?? "default"); // "default" or a user id
   const start = String(formData.get("start") ?? "").trim();

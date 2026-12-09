@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getSession } from "@/lib/session";
+import { getSession, can } from "@/lib/session";
+import type { Permission } from "@/lib/permissions";
 import { checkClient, clientDbError, nextClientCode, type ClientInput } from "@/lib/clients";
 import { firmCodeFormat, firmStaff } from "./query";
 
@@ -14,9 +15,9 @@ const FIELDS: (keyof ClientInput)[] = [
   "mobile", "whatsapp_number", "email", "group_name", "staff", "remarks", "active",
 ];
 
-async function editorSession() {
+async function editorSession(perm: Permission) {
   const session = await getSession();
-  return session && (session.user.role === "partner" || session.user.role === "manager") ? session : null;
+  return session && can(session, perm) ? session : null;
 }
 
 /** Add (no id) or edit (with id) a client. Partners and managers only. */
@@ -28,8 +29,8 @@ export async function saveClient(_prev: FormState, formData: FormData): Promise<
   // Warnings only stop the first save; saving again means "I have checked".
   const warningsSeen = formData.get("warnings_seen") === "1";
 
-  const session = await editorSession();
-  if (!session) return { errors: ["Only a partner or manager can add or edit clients."], values };
+  const session = await editorSession("clients_edit");
+  if (!session) return { errors: ["Your role is not allowed to add or edit clients."], values };
 
   const staff = await firmStaff();
   const { record, errors, warnings } = checkClient(values, staff);
@@ -77,7 +78,7 @@ export async function saveClient(_prev: FormState, formData: FormData): Promise<
 /** Soft delete or restore a client. Partner only (the database checks this too). */
 export async function setClientDeleted(formData: FormData): Promise<void> {
   const session = await getSession();
-  if (session?.user.role !== "partner") return;
+  if (!session || !can(session, "clients_archive")) return;
   const id = String(formData.get("id") ?? "");
   const deleted = formData.get("deleted") === "true";
   const supabase = await createClient();

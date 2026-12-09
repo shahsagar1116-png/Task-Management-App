@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requireSession } from "@/lib/session";
+import { requireSession, can } from "@/lib/session";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { buttonVariants } from "@/components/ui/button";
 import { NotAllowed } from "../../not-allowed";
@@ -9,7 +9,7 @@ export const metadata = { title: "Import clients" };
 
 export default async function ImportPage() {
   const session = await requireSession();
-  if (session.user.role === "staff") return <NotAllowed who="a partner or manager" />;
+  if (!can(session, "clients_edit")) return <NotAllowed who="someone allowed to add and import clients" />;
 
   return (
     <div className="flex flex-col gap-4">

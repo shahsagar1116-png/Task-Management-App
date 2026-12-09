@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { MobileCollapse } from "@/components/ui/mobile-collapse";
-import { requireSession } from "@/lib/session";
+import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { CATEGORIES, defaultFillYears, fyLabel, fyStartYear, todayIst } from "@/lib/compliance";
 import { listComplianceTypes } from "@/lib/compliance-db";
@@ -32,7 +32,7 @@ type Row = {
 
 export default async function DueDatesPage({ searchParams }: { searchParams: Promise<Params> }) {
   const session = await requireSession();
-  if (session.user.role === "staff") return <NotAllowed who="a partner or manager" />;
+  if (!can(session, "compliance_setup")) return <NotAllowed who="someone allowed to set up compliances and due dates" />;
   const sp = await searchParams;
   const today = todayIst();
   const thisFy = fyStartYear(today);

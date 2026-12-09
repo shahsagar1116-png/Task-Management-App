@@ -13,14 +13,14 @@ import { textareaClass } from "../ui";
 const field = "mt-1.5 font-normal leading-normal";
 
 export function TaskForm({
-  isManager,
+  canAssign,
   clients,
   types,
   assignees,
   reviewers,
   initialClient,
 }: {
-  isManager: boolean;
+  canAssign: boolean;
   clients: { id: string; label: string; staff: string | null }[];
   types: { id: string; name: string; frequency: string; periods: string[]; defaultPeriod: string }[];
   assignees: { id: string; name: string }[];
@@ -61,7 +61,7 @@ export function TaskForm({
                 onChange={(e) => {
                   setClient(e.target.value);
                   const staff = clients.find((c) => c.id === e.target.value)?.staff;
-                  if (staff && isManager) setAssignee(staff);
+                  if (staff && canAssign) setAssignee(staff);
                 }}
                 className={field}
               >
@@ -108,7 +108,7 @@ export function TaskForm({
               Title {type ? "(leave blank to use the compliance and period)" : "*"}
               <Input name="title" required={!type} defaultValue={v.title} maxLength={200} className={field} />
             </Label>
-            {isManager && (
+            {canAssign && (
               <Label className="flex flex-col">
                 Assigned to
                 <Select name="assigned_to" value={assignee} onChange={(e) => setAssignee(e.target.value)} className={field}>

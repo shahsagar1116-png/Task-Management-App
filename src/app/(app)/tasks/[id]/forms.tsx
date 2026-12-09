@@ -23,7 +23,7 @@ export function StatusForm({
   needsAck,
   ack,
   today,
-  isManager,
+  canClose,
 }: {
   id: string;
   current: TaskStatus;
@@ -31,7 +31,7 @@ export function StatusForm({
   needsAck: boolean;
   ack: string;
   today: string;
-  isManager: boolean;
+  canClose: boolean;
 }) {
   const [state, action, pending] = useActionState<SimpleState, FormData>(changeStatus, {});
   const [to, setTo] = useState<string>("");
@@ -39,8 +39,8 @@ export function StatusForm({
   if (!options.length)
     return (
       <p className="text-sm text-muted-foreground">
-        {current === "ready_for_review" && !isManager
-          ? "Waiting for a partner or manager to review and mark it filed."
+        {current === "ready_for_review" && !canClose
+          ? "Waiting for the reviewer to check it and mark it filed."
           : "No status change is available to you for this task."}
       </p>
     );
@@ -129,7 +129,8 @@ type DetailValues = {
 
 export function DetailsForm({
   id,
-  isManager,
+  canAssign,
+  canClose,
   dueLocked,
   today,
   values: v,
@@ -137,7 +138,8 @@ export function DetailsForm({
   reviewers,
 }: {
   id: string;
-  isManager: boolean;
+  canAssign: boolean;
+  canClose: boolean;
   dueLocked: boolean;
   today: string;
   values: DetailValues;
@@ -154,7 +156,7 @@ export function DetailsForm({
           Title
           <Input name="title" required defaultValue={v.title} maxLength={200} className={field} />
         </Label>
-        {isManager && (
+        {canAssign && (
           <>
             <Label className="flex flex-col">
               Assigned to
@@ -214,12 +216,12 @@ export function DetailsForm({
             name="acknowledgement_no"
             defaultValue={v.acknowledgement_no}
             required={v.completed_on !== null && v.needs_ack}
-            readOnly={v.completed_on !== null && !isManager}
+            readOnly={v.completed_on !== null && !canClose}
             maxLength={100}
             className={`${field} font-mono`}
           />
         </Label>
-        {v.completed_on !== null && isManager && (
+        {v.completed_on !== null && canClose && (
           <Label className="flex flex-col">
             Filed on
             <Input type="date" name="completed_on" defaultValue={v.completed_on} required max={today} className={field} />

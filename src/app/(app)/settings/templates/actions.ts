@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSession } from "@/lib/session";
+import { getSession, can } from "@/lib/session";
 import { isLanguage, unknownFields } from "@/lib/followups";
 
 export type TemplateState = { error?: string; ok?: string; n?: number };
@@ -12,7 +12,7 @@ const UUID = /^[0-9a-f-]{36}$/i;
 /** Add or edit a follow-up message template (partner / manager; the database checks this too). */
 export async function saveTemplate(prev: TemplateState, fd: FormData): Promise<TemplateState> {
   const session = await getSession();
-  if (!session || session.user.role === "staff") return { error: "Only a partner or manager can edit templates." };
+  if (!session || !can(session, "templates_edit")) return { error: "Your role is not allowed to edit templates." };
 
   const id = String(fd.get("id") ?? "");
   const name = String(fd.get("name") ?? "").replace(/\s+/g, " ").trim().slice(0, 100);

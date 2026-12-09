@@ -1,4 +1,4 @@
-import { requireSession } from "@/lib/session";
+import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { listTemplates } from "@/lib/followups-db";
 import { LANGUAGE_LABELS, TEMPLATE_FIELDS, type MessageData } from "@/lib/followups";
@@ -11,7 +11,7 @@ export const metadata = { title: "Message templates" };
 
 export default async function TemplatesPage() {
   const session = await requireSession();
-  if (session.user.role === "staff") return <NotAllowed who="a partner or manager" />;
+  if (!can(session, "templates_edit")) return <NotAllowed who="someone allowed to edit templates" />;
   const supabase = await createClient();
   const { templates, error } = await listTemplates(supabase);
 

@@ -28,18 +28,20 @@ export type TableRow = {
 export function TaskTable({
   rows,
   today,
-  isManager,
+  canAssign,
+  canClose,
   users,
   emptyText,
 }: {
   rows: TableRow[];
   today: string;
-  isManager: boolean;
+  canAssign: boolean;
+  canClose: boolean;
   users: { id: string; name: string }[];
   emptyText: string;
 }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [op, setOp] = useState(isManager ? "reassign" : "status");
+  const [op, setOp] = useState(canAssign ? "reassign" : "status");
   const [status, setStatus] = useState<string>("");
   const [state, action, pending] = useActionState<BulkState, FormData>(async (prev, fd) => {
     const r = await bulkUpdate(prev, fd);
@@ -55,7 +57,7 @@ export function TaskTable({
       else n.add(id);
       return n;
     });
-  const bulkStatuses = TASK_STATUSES.filter((s) => isManager || !["filed", "not_applicable"].includes(s));
+  const bulkStatuses = TASK_STATUSES.filter((s) => canClose || !["filed", "not_applicable"].includes(s));
 
   return (
     <div className="flex flex-col gap-3">
@@ -84,9 +86,9 @@ export function TaskTable({
           ))}
           <span className="font-medium">{picked.size} ticked:</span>
           <Select name="op" value={op} onChange={(e) => setOp(e.target.value)} className="w-auto">
-            {isManager && <option value="reassign">Reassign to</option>}
+            {canAssign && <option value="reassign">Reassign to</option>}
             <option value="status">Change status to</option>
-            {isManager && <option value="due">Change due date to</option>}
+            {canAssign && <option value="due">Change due date to</option>}
           </Select>
           {op === "reassign" && (
             <Select name="assigned_to" required className="w-auto" defaultValue="">

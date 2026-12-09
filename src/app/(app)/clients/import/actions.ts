@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSession } from "@/lib/session";
+import { getSession, can } from "@/lib/session";
 import { checkClient, clientDbError, nextClientCode, type ClientRecord } from "@/lib/clients";
 import { readClientSheet } from "@/lib/excel";
 import { firmCodeFormat, firmStaff } from "../query";
@@ -34,7 +34,7 @@ const MAX_BYTES = 4 * 1024 * 1024;
  */
 export async function importClients(_prev: ImportState, formData: FormData): Promise<ImportState> {
   const session = await getSession();
-  if (!session || session.user.role === "staff") return { error: "Only a partner or manager can import clients." };
+  if (!session || !can(session, "clients_edit")) return { error: "Your role is not allowed to import clients." };
 
   const file = formData.get("file");
   const fileSig = String(formData.get("fileSig") ?? "");
