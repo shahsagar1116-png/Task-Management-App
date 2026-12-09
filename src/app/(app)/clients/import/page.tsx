@@ -17,7 +17,7 @@ export default async function ImportPage() {
         <Link href="/clients" className="text-sm text-muted-foreground hover:underline">
           ← Clients
         </Link>
-        <h1 className="text-2xl font-semibold">Import clients from Excel</h1>
+        <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">Import clients from Excel</h1>
       </div>
       <Card>
         <CardHeader>

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Avatar, Person } from "@/components/ui/avatar";
 import { MobileCollapse } from "@/components/ui/mobile-collapse";
 import { requireSession } from "@/lib/session";
 import { CLIENT_TYPES, CLIENT_TYPE_LABELS } from "@/lib/clients";
@@ -54,7 +55,7 @@ export default async function ClientsPage({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">Clients</h1>
+        <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">Clients</h1>
         {canEdit && (
           <div className="ml-auto flex flex-wrap gap-2">
             <Link href="/clients/new" className={buttonVariants()}>
@@ -145,12 +146,15 @@ export default async function ClientsPage({
             key={c.id}
             href={`/clients/${c.id}`}
             className={cn(
-              "flex flex-col gap-1 rounded-xl border bg-card p-3 text-sm shadow-sm",
+              "flex flex-col gap-1.5 rounded-2xl border border-slate-200/70 bg-card p-3.5 text-sm shadow-sm",
               (!c.active || c.is_deleted) && "text-muted-foreground",
             )}
           >
             <span className="flex items-start justify-between gap-2">
-              <span className="font-medium text-primary">{c.name}</span>
+              <span className="flex items-center gap-2.5 font-medium text-slate-900">
+                <Avatar name={c.name} size="md" square className="rounded-lg" />
+                {c.name}
+              </span>
               <span className="shrink-0 text-xs text-muted-foreground">{c.client_code}</span>
             </span>
             <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
@@ -187,7 +191,8 @@ export default async function ClientsPage({
                 <tr key={c.id} className={cn("hover:bg-muted/40", (!c.active || c.is_deleted) && "text-muted-foreground")}>
                   <td className="px-4 py-2 whitespace-nowrap">{c.client_code}</td>
                   <td className="px-4 py-2">
-                    <Link href={`/clients/${c.id}`} className="font-medium text-primary hover:underline">
+                    <Link href={`/clients/${c.id}`} className="inline-flex items-center gap-2.5 font-medium text-slate-900 hover:text-indigo-600">
+                      <Avatar name={c.name} size="md" square className="rounded-lg" />
                       {c.name}
                     </Link>
                     {c.is_deleted ? (
@@ -205,7 +210,7 @@ export default async function ClientsPage({
                   </td>
                   <td className="px-4 py-2 whitespace-nowrap">{c.mobile}</td>
                   <td className="px-4 py-2">{c.group_name}</td>
-                  <td className="px-4 py-2">{c.default_staff_id ? staffName.get(c.default_staff_id) : ""}</td>
+                  <td className="px-4 py-2 whitespace-nowrap">{c.default_staff_id ? <Person name={staffName.get(c.default_staff_id) ?? ""} /> : ""}</td>
                 </tr>
               ))}
               {clients.length === 0 && (

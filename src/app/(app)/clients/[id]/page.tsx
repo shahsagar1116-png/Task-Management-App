@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Avatar } from "@/components/ui/avatar";
 import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -69,17 +70,25 @@ export default async function ClientPage({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-start gap-3">
-        <div>
-          <Link href="/clients" className="text-sm text-muted-foreground hover:underline">
-            ← Clients
-          </Link>
-          <h1 className="text-2xl font-semibold">
-            {c.name}
-            {c.client_code && <span className="ml-2 text-base font-normal text-muted-foreground">{c.client_code}</span>}
-          </h1>
+      <Link href="/clients" className="-mb-2 w-fit text-sm text-muted-foreground hover:text-indigo-600">
+        ← Clients
+      </Link>
+      <section className="relative overflow-hidden rounded-3xl border border-slate-200/70 bg-card p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)] sm:p-6">
+        <div aria-hidden className="absolute inset-x-0 top-0 h-14 bg-gradient-to-r from-indigo-100/70 via-violet-100/60 to-sky-100/70" />
+        <div className="relative flex flex-wrap items-end gap-4 pt-3">
+        <div className="flex min-w-0 flex-1 items-end gap-4">
+          <Avatar name={c.name} size="xl" square className="h-16 w-16 text-xl shadow-md ring-4" />
+          <div className="min-w-0">
+          <h1 className="text-[1.5rem] font-semibold leading-tight tracking-tight text-slate-900 sm:text-[1.65rem]">{c.name}</h1>
+          <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+            {c.client_code && <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-700">{c.client_code}</span>}
+            {c.type && <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 font-medium text-indigo-700">{CLIENT_TYPE_LABELS[c.type]}</span>}
+            {c.pan && <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-slate-600">PAN {c.pan}</span>}
+            {c.group_name && <span className="rounded-full bg-sky-50 px-2.5 py-0.5 font-medium text-sky-700">{c.group_name}</span>}
+          </div>
+          </div>
         </div>
-        <div className="ml-auto flex gap-2">
+        <div className="flex flex-wrap gap-2 sm:ml-auto">
           {!c.is_deleted && c.active && (
             <Link href={`/tasks/new?client=${c.id}`} className={buttonVariants()}>
               New task
@@ -92,20 +101,21 @@ export default async function ClientPage({
           )}
           {role === "partner" && <DeleteClientButton id={c.id} name={c.name} deleted={c.is_deleted} />}
         </div>
-      </div>
+        </div>
+      </section>
 
       {sp.saved && <Alert tone="success">Client saved.</Alert>}
       {c.is_deleted && <Alert tone="error">This client is archived. Click “Unarchive client” to bring it back.</Alert>}
       {!c.active && !c.is_deleted && <Alert>This client is marked inactive.</Alert>}
 
-      <nav className="flex gap-1 overflow-x-auto border-b text-sm">
+      <nav className="-mx-4 flex gap-1 overflow-x-auto px-4 text-sm sm:mx-0 sm:w-fit sm:rounded-xl sm:bg-slate-200/60 sm:p-1">
         {TABS.map((t) => (
           <Link
             key={t.key}
             href={t.key === "profile" ? `/clients/${c.id}` : `/clients/${c.id}?tab=${t.key}`}
             className={cn(
-              "-mb-px whitespace-nowrap border-b-2 px-3 py-2",
-              tab === t.key ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+              "whitespace-nowrap rounded-lg px-3.5 py-1.5 font-medium transition",
+              tab === t.key ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800",
             )}
           >
             {t.label}

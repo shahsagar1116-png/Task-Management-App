@@ -33,7 +33,7 @@ export default async function NotificationsPage() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">Notices</h1>
+        <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">Notices</h1>
         {unread > 0 && (
           <form action={markAllRead} className="ml-auto">
             <SubmitButton variant="outline" size="sm" pendingText="Marking…">

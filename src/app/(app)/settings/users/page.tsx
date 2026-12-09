@@ -26,7 +26,7 @@ export default async function UsersPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Users</h1>
+      <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">Users</h1>
 
       <Card>
         <CardHeader>

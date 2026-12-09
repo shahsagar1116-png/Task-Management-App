@@ -13,6 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Label, Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { userOptions } from "../tasks/query";
+import { Avatar } from "@/components/ui/avatar";
+import { IconAlert, IconArrowRight, IconCheckCircle, IconClock, IconEye, IconHourglass } from "@/components/ui/icons";
 
 export const metadata = { title: "Dashboard" };
 
@@ -132,13 +134,17 @@ export default async function DashboardPage({
     });
   }
 
-  const counts: { label: string; value: number; href: string; tone?: string; accent: string }[] = [
-    { label: "Overdue", value: summary.overdue, href: "/tasks?due=overdue", tone: "text-red-600", accent: "bg-red-500" },
-    { label: "Due this week", value: summary.due_this_week, href: "/tasks?due=week", tone: "text-amber-600", accent: "bg-amber-400" },
-    { label: "Waiting on client", value: summary.waiting_on_client, href: "/tasks?status=waiting_on_client", accent: "bg-violet-500" },
-    { label: "Ready for review", value: summary.ready_for_review, href: "/tasks?status=ready_for_review", accent: "bg-sky-500" },
-    { label: "Completed this month", value: summary.completed_this_month, href: "/tasks?due=done", tone: "text-emerald-600", accent: "bg-emerald-500" },
+  const counts: { label: string; value: number; href: string; icon: React.ReactNode; tile: string; tone?: string }[] = [
+    { label: "Overdue", value: summary.overdue, href: "/tasks?due=overdue", icon: <IconAlert />, tile: "bg-rose-50 text-rose-600 ring-rose-100", tone: "text-rose-600" },
+    { label: "Due this week", value: summary.due_this_week, href: "/tasks?due=week", icon: <IconClock />, tile: "bg-amber-50 text-amber-600 ring-amber-100" },
+    { label: "Waiting on client", value: summary.waiting_on_client, href: "/tasks?status=waiting_on_client", icon: <IconHourglass />, tile: "bg-violet-50 text-violet-600 ring-violet-100" },
+    { label: "Ready for review", value: summary.ready_for_review, href: "/tasks?status=ready_for_review", icon: <IconEye />, tile: "bg-sky-50 text-sky-600 ring-sky-100" },
+    { label: "Completed this month", value: summary.completed_this_month, href: "/tasks?due=done", icon: <IconCheckCircle />, tile: "bg-emerald-50 text-emerald-600 ring-emerald-100" },
   ];
+  // Greeting by the time of day in India.
+  const hourIst = (new Date().getUTCHours() + 5 + (new Date().getUTCMinutes() + 30 >= 60 ? 1 : 0)) % 24;
+  const greeting = hourIst < 12 ? "Good morning" : hourIst < 17 ? "Good afternoon" : "Good evening";
+  const firstName = user.name.split(/\s+/)[0] ?? user.name;
 
   const workload = summary.workload.map((w) => ({
     ...w,
@@ -149,27 +155,68 @@ export default async function DashboardPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Welcome, {user.name}</h1>
-        <p className="text-sm text-muted-foreground">
-          {isManager ? "Firm summary" : "Your workload"} as on {formatDate(today)}. Click any number to see the tasks behind it.
-        </p>
-      </div>
+      {/* Welcome banner */}
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-700 px-6 py-7 text-white shadow-[0_20px_50px_-20px_rgba(79,70,229,0.6)] sm:px-8 sm:py-8">
+        <div aria-hidden className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/10 blur-2xl" />
+        <div aria-hidden className="absolute -bottom-24 right-40 h-56 w-56 rounded-full bg-fuchsia-400/20 blur-3xl" />
+        <svg aria-hidden className="absolute right-0 top-0 h-full w-1/2 opacity-[0.07]" viewBox="0 0 200 100" preserveAspectRatio="none">
+          <defs>
+            <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse">
+              <circle cx="1" cy="1" r="1" fill="white" />
+            </pattern>
+          </defs>
+          <rect width="200" height="100" fill="url(#dots)" />
+        </svg>
+        <div className="relative flex flex-wrap items-end justify-between gap-6">
+          <div>
+            <p className="text-sm font-medium text-indigo-100">{greeting},</p>
+            <h1 className="mt-0.5 text-3xl font-semibold tracking-tight sm:text-[2.1rem]">{firstName}</h1>
+            <p className="mt-2 max-w-xl text-sm text-indigo-100/90">
+              {isManager ? "Firm summary" : "Your workload"} as on {formatDate(today)}.{" "}
+              {summary.overdue > 0 ? (
+                <>
+                  <span className="font-semibold text-white">{summary.overdue} overdue</span> and{" "}
+                </>
+              ) : null}
+              <span className="font-semibold text-white">{summary.due_this_week} due this week</span>. Click any number to see
+              the tasks behind it.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/tasks"
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-indigo-700 shadow-sm transition hover:bg-indigo-50"
+            >
+              {isManager ? "Open tasks" : "My tasks"} <IconArrowRight width={16} height={16} />
+            </Link>
+            <Link
+              href="/tasks/new"
+              className="inline-flex h-10 items-center rounded-xl bg-white/15 px-4 text-sm font-semibold text-white ring-1 ring-inset ring-white/25 backdrop-blur transition hover:bg-white/25"
+            >
+              New task
+            </Link>
+          </div>
+        </div>
+      </section>
 
       {summaryRes.error && <Alert tone="error">Could not load the dashboard counts: {summaryRes.error.message}</Alert>}
 
       {/* D1 + D5 */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5">
         {counts.map((c) => (
           <Link
             key={c.label}
             href={c.href}
-            className="group relative overflow-hidden rounded-xl border bg-card p-4 pl-5 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_1px_3px_rgba(16,24,40,0.06)] transition-all hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"
+            className="group flex flex-col rounded-2xl border border-slate-200/70 bg-card p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)] transition-all hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-[0_18px_40px_-20px_rgba(79,70,229,0.35)] sm:p-5"
           >
-            <span aria-hidden className={cn("absolute inset-y-0 left-0 w-1", c.accent)} />
-            <div className="text-sm font-medium text-muted-foreground">{c.label}</div>
-            <div className={cn("mt-1 text-3xl font-bold tracking-tight", c.value > 0 && c.tone)}>{c.value}</div>
-            <div className="mt-1 text-xs text-slate-400 transition-colors group-hover:text-indigo-600">View tasks →</div>
+            <span className={cn("flex h-9 w-9 items-center justify-center rounded-xl ring-1 ring-inset sm:h-10 sm:w-10", c.tile)}>{c.icon}</span>
+            <span className={cn("mt-3 text-2xl font-bold tracking-tight text-slate-900 tabular-nums sm:mt-4 sm:text-3xl", c.value > 0 && c.tone)}>
+              {c.value}
+            </span>
+            <span className="mt-0.5 text-sm font-medium text-slate-500">{c.label}</span>
+            <span className="mt-3 hidden items-center gap-1 text-xs font-medium text-slate-400 sm:inline-flex transition-colors group-hover:text-indigo-600">
+              View tasks <IconArrowRight width={12} height={12} />
+            </span>
           </Link>
         ))}
       </div>
@@ -180,8 +227,11 @@ export default async function DashboardPage({
           <CardHeader>
             <CardTitle>
               Follow-ups due today{" "}
-              <Link href="/tasks?due=followup" className="text-base font-normal text-primary hover:underline">
-                ({summary.follow_ups_today})
+              <Link
+                href="/tasks?due=followup"
+                className="ml-1 rounded-full bg-indigo-50 px-2 py-0.5 align-middle text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+              >
+                {summary.follow_ups_today}
               </Link>
             </CardTitle>
             <CardDescription>Tasks waiting on the client whose next follow-up date is today or earlier.</CardDescription>
@@ -192,8 +242,9 @@ export default async function DashboardPage({
             ) : (
               <ul className="divide-y text-sm">
                 {followUps.map((t) => (
-                  <li key={t.id} className="flex items-center justify-between gap-3 py-2">
-                    <div className="min-w-0">
+                  <li key={t.id} className="flex items-center justify-between gap-3 py-2.5">
+                    <Avatar name={t.clients?.name ?? t.title} square />
+                    <div className="min-w-0 flex-1">
                       <Link href={`/tasks/${t.id}`} className="font-medium hover:underline">
                         {t.title}
                       </Link>
@@ -226,41 +277,56 @@ export default async function DashboardPage({
         <Card>
           <CardHeader>
             <CardTitle>{isManager ? "Staff-wise workload" : "My workload"}</CardTitle>
-            <CardDescription>Open tasks and how many of them are overdue.</CardDescription>
+            <CardDescription>
+              Open tasks and how many of them are overdue.{" "}
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <span className="h-2 w-2 rounded-full bg-rose-400" /> overdue
+              </span>{" "}
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <span className="h-2 w-2 rounded-full bg-indigo-400" /> on time
+              </span>
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {workload.length === 0 ? (
               <p className="text-sm text-muted-foreground">No open tasks.</p>
             ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b text-left text-muted-foreground">
-                    <th className="py-2 font-medium">Person</th>
-                    <th className="py-2 text-right font-medium">Open</th>
-                    <th className="py-2 text-right font-medium">Overdue</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {workload.map((w) => (
-                    <tr key={w.user_id ?? "none"}>
-                      <td className="py-2">{w.name}</td>
-                      <td className="py-2 text-right">
-                        <Link href={w.href} className="text-primary hover:underline">
-                          {w.open}
-                        </Link>
-                      </td>
-                      <td className="py-2 text-right">
-                        <Link
-                          href={`${w.href}&due=overdue`}
-                          className={cn("hover:underline", w.overdue > 0 ? "font-semibold text-red-700" : "text-primary")}
-                        >
-                          {w.overdue}
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <ul className="flex flex-col gap-4">
+                {(() => {
+                  const max = Math.max(1, ...workload.map((x) => x.open));
+                  return workload.map((w) => (
+                    <li key={w.user_id ?? "none"} className="flex items-center gap-3">
+                      <Avatar name={w.name} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline justify-between gap-3 text-sm">
+                          <span className="truncate font-medium text-slate-800">{w.name}</span>
+                          <span className="flex shrink-0 items-baseline gap-3 text-xs text-slate-500">
+                            <Link href={w.href} className="hover:text-indigo-600">
+                              <span className="text-sm font-semibold text-slate-900 tabular-nums">{w.open}</span> open
+                            </Link>
+                            <Link
+                              href={`${w.href}&due=overdue`}
+                              className={cn("hover:underline", w.overdue > 0 ? "font-semibold text-rose-600" : "hover:text-indigo-600")}
+                            >
+                              <span className="text-sm tabular-nums">{w.overdue}</span> overdue
+                            </Link>
+                          </span>
+                        </div>
+                        <div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-slate-100">
+                          <span
+                            className="h-full bg-rose-400"
+                            style={{ width: `${(Math.min(w.overdue, w.open) / max) * 100}%` }}
+                          />
+                          <span
+                            className="h-full bg-indigo-400"
+                            style={{ width: `${(Math.max(0, w.open - w.overdue) / max) * 100}%` }}
+                          />
+                        </div>
+                      </div>
+                    </li>
+                  ));
+                })()}
+              </ul>
             )}
           </CardContent>
         </Card>
@@ -372,7 +438,7 @@ export default async function DashboardPage({
         </CardContent>
       </Card>
 
-      <details className="rounded-xl border bg-card p-4 text-sm shadow-sm">
+      <details className="rounded-2xl border border-slate-200/70 bg-card p-5 text-sm shadow-sm">
         <summary className="cursor-pointer font-medium">
           What you can do as {ROLE_LABELS[user.role].toLowerCase()}
         </summary>

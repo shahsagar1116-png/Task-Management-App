@@ -36,7 +36,7 @@ export default async function CompliancesPage({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">Compliance types</h1>
+        <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">Compliance types</h1>
         <div className="ml-auto flex flex-wrap gap-2">
           <Link href="/compliances/bulk" className={buttonVariants()}>
             Map to many clients

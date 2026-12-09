@@ -46,3 +46,57 @@ export function DueDate({ due, status, today }: { due: string | null; status: Ta
 
 export const textareaClass =
   "flex min-h-[80px] w-full rounded-lg border border-input bg-background px-3 py-2 text-base sm:text-sm shadow-[0_1px_2px_rgba(16,24,40,0.04)] focus-visible:outline-none focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/15";
+
+const STEPS = ["Not started", "In progress", "Ready for review", "Filed"] as const;
+
+/** Picture of where the task is in its journey to filing (display only). */
+export function TaskProgress({ status }: { status: TaskStatus }) {
+  if (status === "not_applicable") {
+    return (
+      <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600 ring-1 ring-inset ring-slate-200">
+        Marked not applicable for this period.
+      </p>
+    );
+  }
+  const at =
+    status === "not_started" ? 0 : status === "in_progress" || status === "waiting_on_client" ? 1 : status === "ready_for_review" ? 2 : 3;
+  return (
+    <ol className="flex items-center gap-0" aria-label="Progress">
+      {STEPS.map((label, i) => {
+        const done = i < at || (i === 3 && at === 3);
+        const current = i === at && at !== 3;
+        const shown = i === 1 && status === "waiting_on_client" ? "Waiting on client" : label;
+        return (
+          <li key={label} className={cn("flex min-w-0 items-center", i < STEPS.length - 1 && "flex-1")}>
+            <span className="flex min-w-0 flex-col items-center gap-1.5 sm:flex-row sm:gap-2">
+              <span
+                className={cn(
+                  "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+                  done && "bg-emerald-500 text-white shadow-sm shadow-emerald-500/30",
+                  current &&
+                    (status === "waiting_on_client"
+                      ? "bg-violet-600 text-white ring-4 ring-violet-100"
+                      : "bg-indigo-600 text-white ring-4 ring-indigo-100"),
+                  !done && !current && "bg-white text-slate-400 ring-1 ring-inset ring-slate-200",
+                )}
+              >
+                {done ? "✓" : i + 1}
+              </span>
+              <span
+                className={cn(
+                  "truncate text-center text-[0.7rem] font-medium sm:text-xs",
+                  current ? "text-slate-900" : done ? "text-emerald-700" : "text-slate-400",
+                )}
+              >
+                {shown}
+              </span>
+            </span>
+            {i < STEPS.length - 1 && (
+              <span className={cn("mx-2 h-0.5 min-w-3 flex-1 rounded-full", i < at ? "bg-emerald-400" : "bg-slate-200")} />
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
