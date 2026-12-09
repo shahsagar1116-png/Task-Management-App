@@ -34,7 +34,7 @@ export default async function FirmSettingsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Firm settings</h1>
+      <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">Firm settings</h1>
       <Card>
         <CardHeader>
           <CardTitle>Client code format</CardTitle>

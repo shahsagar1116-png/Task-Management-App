@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { TASK_STATUSES, TASK_STATUS_LABELS, type Priority, type TaskStatus } from "@/lib/tasks";
 import { bulkUpdate, type BulkState } from "./actions";
 import { DueDate, PriorityBadge, StatusBadge } from "./ui";
+import { Avatar, Person } from "@/components/ui/avatar";
 
 export type TableRow = {
   id: string;
@@ -148,7 +149,7 @@ export function TaskTable({
           <div
             key={r.id}
             className={cn(
-              "flex gap-3 rounded-xl border bg-card p-3 text-sm shadow-sm",
+              "flex gap-3 rounded-2xl border border-slate-200/70 bg-card p-3.5 text-sm shadow-sm",
               picked.has(r.id) && "border-indigo-200 bg-indigo-50/60",
             )}
           >
@@ -175,7 +176,10 @@ export function TaskTable({
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <StatusBadge status={r.status} />
                 <DueDate due={r.due} status={r.status} today={today} />
-                <span className="ml-auto text-muted-foreground">{r.assignee}</span>
+                <span className="ml-auto flex items-center gap-1.5 text-muted-foreground">
+                  {r.assignee !== "Not assigned" && <Avatar name={r.assignee} size="xs" />}
+                  {r.assignee}
+                </span>
               </div>
             </div>
           </div>
@@ -185,8 +189,8 @@ export function TaskTable({
         )}
       </div>
 
-      <div className="hidden overflow-x-auto rounded-xl border bg-card shadow-sm sm:block">
-        <table className="w-full min-w-[900px] text-left text-sm">
+      <div className="hidden overflow-x-auto rounded-2xl border border-slate-200/70 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)] sm:block">
+        <table className="w-full min-w-[1040px] text-left text-sm">
           <thead className="border-b bg-muted/50 text-muted-foreground">
             <tr>
               <th className="w-10 px-3 py-2">
@@ -197,44 +201,53 @@ export function TaskTable({
                   onChange={() => setPicked(allPicked ? new Set() : new Set(rows.map((r) => r.id)))}
                 />
               </th>
-              <th className="px-3 py-2 font-medium">Task</th>
-              <th className="px-3 py-2 font-medium">Client</th>
-              <th className="px-3 py-2 font-medium">Period</th>
-              <th className="px-3 py-2 font-medium">Status</th>
-              <th className="px-3 py-2 font-medium">Due date</th>
-              <th className="px-3 py-2 font-medium">Assigned to</th>
+              <th className="px-3 py-3 font-medium">Task</th>
+              <th className="px-3 py-3 font-medium">Client</th>
+              <th className="px-3 py-3 font-medium">Period</th>
+              <th className="px-3 py-3 font-medium">Status</th>
+              <th className="px-3 py-3 font-medium">Due date</th>
+              <th className="px-3 py-3 font-medium">Assigned to</th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {rows.map((r) => (
-              <tr key={r.id} className={cn("hover:bg-muted/40", picked.has(r.id) && "bg-blue-50")}>
-                <td className="px-3 py-2">
+              <tr key={r.id} className={cn("hover:bg-slate-50/80", picked.has(r.id) && "bg-indigo-50/70")}>
+                <td className="px-3 py-2.5">
                   <input type="checkbox" aria-label={`Tick ${r.title}`} checked={picked.has(r.id)} onChange={() => toggle(r.id)} />
                 </td>
-                <td className="px-3 py-2">
-                  <Link href={`/tasks/${r.id}`} className="font-medium text-primary hover:underline">
-                    {r.title}
-                  </Link>{" "}
-                  <PriorityBadge priority={r.priority} />
+                <td className="px-3 py-2.5">
+                  <span className="flex items-center gap-2">
+                    <Link href={`/tasks/${r.id}`} className="whitespace-nowrap font-medium text-slate-900 hover:text-indigo-600">
+                      {r.title}
+                    </Link>
+                    <PriorityBadge priority={r.priority} />
+                  </span>
                   {r.ack && <div className="font-mono text-xs text-muted-foreground">ARN {r.ack}</div>}
                 </td>
-                <td className="px-3 py-2">
-                  {r.clientId ? (
-                    <Link href={`/clients/${r.clientId}`} className="hover:underline">
-                      {r.client}
-                    </Link>
-                  ) : (
-                    r.client
+                <td className="px-3 py-2.5">
+                  {r.client && (
+                    <span className="flex items-center gap-2">
+                      <Avatar name={r.client} size="sm" square className="rounded-lg" />
+                      {r.clientId ? (
+                        <Link href={`/clients/${r.clientId}`} className="whitespace-nowrap hover:underline">
+                          {r.client}
+                        </Link>
+                      ) : (
+                        r.client
+                      )}
+                    </span>
                   )}
                 </td>
                 <td className="px-3 py-2 whitespace-nowrap">{r.period}</td>
-                <td className="px-3 py-2">
+                <td className="px-3 py-2.5">
                   <StatusBadge status={r.status} />
                 </td>
-                <td className="px-3 py-2">
+                <td className="px-3 py-2.5">
                   <DueDate due={r.due} status={r.status} today={today} />
                 </td>
-                <td className="px-3 py-2">{r.assignee}</td>
+                <td className="px-3 py-2.5 whitespace-nowrap">
+                  <Person name={r.assignee} muted={r.assignee === "Not assigned"} />
+                </td>
               </tr>
             ))}
             {rows.length === 0 && (

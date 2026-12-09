@@ -9,7 +9,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert } from "@/components/ui/alert";
 import { CheckboxSubmit, SubmitButton, TextSubmit } from "@/components/ui/submit-button";
 import { userOptions } from "../query";
-import { DueDate, PriorityBadge, StatusBadge } from "../ui";
+import { DueDate, PriorityBadge, StatusBadge, TaskProgress } from "../ui";
+import { Avatar, Person } from "@/components/ui/avatar";
 import { removeDocument, setTaskDeleted, toggleDocument } from "../actions";
 import { AddDocumentForm, CommentForm, DetailsForm, StatusForm } from "./forms";
 import { FollowUpPanel } from "./followup-panel";
@@ -172,8 +173,8 @@ export default async function TaskPage({
     ["Compliance", t.compliance_types?.name ?? "Other work"],
     ["Period", t.period_label ?? "—"],
     ["Due date", <DueDate key="d" due={t.due_date} status={t.status} today={today} />],
-    ["Assigned to", t.assigned_to ? name.get(t.assigned_to) : "Not assigned"],
-    ["Reviewer", t.reviewer_id ? name.get(t.reviewer_id) : "—"],
+    ["Assigned to", t.assigned_to ? <Person key="as" name={name.get(t.assigned_to) ?? ""} /> : "Not assigned"],
+    ["Reviewer", t.reviewer_id ? <Person key="rv" name={name.get(t.reviewer_id) ?? ""} /> : "—"],
     ["Source", t.source === "recurring" ? "Created automatically" : "Added by hand"],
     ...(t.status === "waiting_on_client" ? [["Next follow-up", formatDate(t.next_follow_up_on)] as [string, React.ReactNode]] : []),
     ...(t.completed_on ? [[t.status === "filed" ? "Filed on" : "Completed on", formatDate(t.completed_on)] as [string, React.ReactNode]] : []),
@@ -183,17 +184,23 @@ export default async function TaskPage({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-start gap-3">
-        <div>
-          <Link href="/tasks" className="text-sm text-muted-foreground hover:underline">
-            ← Tasks
-          </Link>
-          <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold">
-            {t.title} <StatusBadge status={t.status} /> <PriorityBadge priority={t.priority} />
-          </h1>
-        </div>
+      <section className="rounded-3xl border border-slate-200/70 bg-card p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)] sm:p-6">
+        <div className="flex flex-col items-start gap-4 sm:flex-row">
+          <Avatar name={t.clients?.name ?? t.title} size="xl" square className="hidden sm:inline-flex" />
+          <div className="min-w-0 flex-1">
+            <Link href="/tasks" className="text-sm text-muted-foreground hover:text-indigo-600">
+              ← Tasks
+            </Link>
+            <h1 className="mt-0.5 text-[1.5rem] font-semibold leading-tight tracking-tight text-slate-900 sm:text-[1.65rem]">
+              {t.title}
+            </h1>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-500">
+              <StatusBadge status={t.status} /> <PriorityBadge priority={t.priority} />
+              {t.clients?.name && <span>{t.clients.name}</span>}
+            </div>
+          </div>
         {role === "partner" && (
-          <form action={setTaskDeleted} className="ml-auto">
+          <form action={setTaskDeleted} className="sm:ml-auto">
             <input type="hidden" name="id" value={t.id} />
             <input type="hidden" name="deleted" value={String(!t.is_deleted)} />
             <SubmitButton variant={t.is_deleted ? "default" : "outline"} pendingText={t.is_deleted ? "Unarchiving…" : "Archiving…"}>
@@ -201,7 +208,11 @@ export default async function TaskPage({
             </SubmitButton>
           </form>
         )}
-      </div>
+        </div>
+        <div className="mt-6 border-t border-slate-100 pt-5">
+          <TaskProgress status={t.status} />
+        </div>
+      </section>
 
       {sp.created && <Alert tone="success">Task created.</Alert>}
       {t.is_deleted && <Alert tone="error">This task is archived. Click “Unarchive task” to bring it back.</Alert>}
@@ -210,7 +221,7 @@ export default async function TaskPage({
         <div className="flex flex-col gap-4">
           <Card>
             <CardContent className="pt-6">
-              <dl className="grid grid-cols-[minmax(0,7.5rem)_1fr] gap-x-4 gap-y-2 text-sm sm:grid-cols-[160px_1fr] sm:gap-x-6">
+              <dl className="grid grid-cols-[minmax(0,7.5rem)_1fr] gap-x-4 gap-y-3 text-sm sm:grid-cols-[160px_1fr] sm:gap-x-6">
                 {facts.map(([k, v]) => (
                   <div key={k} className="contents">
                     <dt className="text-muted-foreground">{k}</dt>

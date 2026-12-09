@@ -21,7 +21,7 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
         <Link href="/tasks" className="text-sm text-muted-foreground hover:underline">
           ← Tasks
         </Link>
-        <h1 className="text-2xl font-semibold">New task</h1>
+        <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">New task</h1>
         {session.user.role === "staff" && (
           <p className="text-sm text-muted-foreground">The task will be assigned to you.</p>
         )}

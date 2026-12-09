@@ -23,6 +23,7 @@ import {
 } from "./query";
 import { TaskTable, type TableRow } from "./task-table";
 import { DueDate, PriorityBadge } from "./ui";
+import { Avatar } from "@/components/ui/avatar";
 
 export const metadata = { title: "Tasks" };
 
@@ -87,13 +88,13 @@ export default async function TasksPage({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">{isManager ? "Tasks" : "My tasks"}</h1>
-        <div className="flex rounded-xl border bg-card p-0.5 text-sm">
+        <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">{isManager ? "Tasks" : "My tasks"}</h1>
+        <div className="flex rounded-xl bg-slate-200/60 p-1 text-sm">
           {(["list", "board"] as const).map((v) => (
             <Link
               key={v}
               href={taskListUrl(f, { view: v, page: 1 })}
-              className={cn("rounded px-3 py-1", f.view === v ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
+              className={cn("rounded-lg px-3.5 py-1 font-medium transition", f.view === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800")}
             >
               {v === "list" ? "List" : "Board"}
             </Link>
@@ -122,8 +123,10 @@ export default async function TasksPage({
               key={q.label}
               href={taskListUrl(f, { ...q.changes, page: 1 })}
               className={cn(
-                "rounded-full border px-3 py-1",
-                active ? "border-primary bg-primary/10 text-primary" : "bg-card hover:bg-muted",
+                "rounded-full border px-3.5 py-1.5 font-medium transition",
+                active
+                  ? "border-indigo-600 bg-indigo-600 text-white shadow-sm shadow-indigo-600/30"
+                  : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900",
               )}
             >
               {q.label}
@@ -289,21 +292,24 @@ function Board({ rows, today, status }: { rows: TableRow[]; today: string; statu
       {columns.map((s) => {
         const items = rows.filter((r) => r.status === s);
         return (
-          <div key={s} className="flex w-[85vw] max-w-xs shrink-0 snap-start flex-col gap-2 rounded-xl bg-slate-200/50 p-2 sm:w-72">
+          <div key={s} className="flex w-[85vw] max-w-xs shrink-0 snap-start flex-col gap-2 rounded-2xl bg-slate-100/80 p-2.5 ring-1 ring-inset ring-slate-200/70 sm:w-72">
             <div className="flex items-center justify-between px-1 text-sm font-medium">
               {TASK_STATUS_LABELS[s]}
-              <span className="rounded bg-card px-2 text-xs text-muted-foreground">{items.length}</span>
+              <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-600 shadow-sm">{items.length}</span>
             </div>
             {items.map((r) => (
-              <Link key={r.id} href={`/tasks/${r.id}`} className="flex flex-col gap-1 rounded-xl border bg-card p-2 text-sm shadow-sm hover:border-primary">
+              <Link key={r.id} href={`/tasks/${r.id}`} className="flex flex-col gap-1 rounded-xl border border-slate-200/80 bg-card p-3 text-sm shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md">
                 <span className="font-medium">
                   {r.title} <PriorityBadge priority={r.priority} />
                 </span>
                 <span className="text-xs text-muted-foreground">{r.client}</span>
                 {r.ack && <span className="font-mono text-xs text-muted-foreground">ARN {r.ack}</span>}
-                <span className="flex items-center justify-between text-xs">
+                <span className="mt-1 flex items-center justify-between text-xs">
                   <DueDate due={r.due} status={r.status} today={today} />
-                  <span className="text-muted-foreground">{r.assignee}</span>
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    {r.assignee !== "Not assigned" && <Avatar name={r.assignee} size="xs" />}
+                    {r.assignee}
+                  </span>
                 </span>
               </Link>
             ))}

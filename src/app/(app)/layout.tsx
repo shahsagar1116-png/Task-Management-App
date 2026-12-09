@@ -1,15 +1,18 @@
 import Link from "next/link";
 import { requireSession } from "@/lib/session";
 import { ROLE_LABELS } from "@/lib/roles";
+import { todayIst } from "@/lib/compliance";
 import { NavLink } from "./nav-link";
 import { MobileNav } from "./mobile-nav";
 import { unreadNoticeCount } from "@/lib/notifications";
+import { Avatar } from "@/components/ui/avatar";
 import {
   IconBell,
   IconCalendar,
   IconClients,
   IconCompliance,
   IconDashboard,
+  IconLogout,
   IconSettings,
   IconTasks,
   IconTemplate,
@@ -28,13 +31,25 @@ function initials(text: string, max = 3) {
   );
 }
 
+/** "2026-12-09" -> "Wednesday, 9 December 2026" */
+function longDate(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString("en-IN", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const [{ user, firmName }, unread] = await Promise.all([requireSession(), unreadNoticeCount()]);
   const isManager = user.role !== "staff";
 
   const groups = [
     {
-      title: "Work",
+      title: "Workspace",
       links: [
         { href: "/dashboard", label: "Dashboard", icon: <IconDashboard />, show: true },
         { href: "/tasks", label: isManager ? "Tasks" : "My tasks", icon: <IconTasks />, show: true },
@@ -60,83 +75,84 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const unreadText = unread > 99 ? "99+" : String(unread);
 
   return (
-    <div className="min-h-screen lg:pl-64">
+    <div className="min-h-screen lg:pl-[17rem]">
       {/* Left menu on desktop */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r bg-card lg:flex">
-        <Link href="/dashboard" className="flex items-center gap-3 px-5 py-5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-xs font-bold tracking-wide text-white shadow-sm">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[17rem] flex-col overflow-hidden bg-[#0d1224] text-slate-300 lg:flex">
+        <div aria-hidden className="pointer-events-none absolute -left-20 -top-24 h-64 w-64 rounded-full bg-indigo-600/25 blur-3xl" />
+        <div aria-hidden className="pointer-events-none absolute -bottom-24 -right-16 h-64 w-64 rounded-full bg-violet-600/15 blur-3xl" />
+        <Link href="/dashboard" className="relative flex items-center gap-3 px-5 pb-6 pt-6">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-400 via-indigo-500 to-violet-600 text-xs font-bold tracking-wide text-white shadow-lg shadow-indigo-900/50 ring-1 ring-white/20">
             {initials(brand)}
           </span>
           <span className="min-w-0 leading-tight">
-            <span className="block text-sm font-semibold">{brand}</span>
-            <span className="block text-xs text-muted-foreground">Compliance tracker</span>
+            <span className="block text-sm font-semibold text-white">{brand}</span>
+            <span className="block text-xs text-slate-400">Compliance workspace</span>
           </span>
         </Link>
-        <nav className="flex flex-1 flex-col gap-6 overflow-y-auto px-3 py-2">
+        <nav className="relative flex flex-1 flex-col gap-7 overflow-y-auto px-3 py-1">
           {groups.map((g) => (
-            <div key={g.title} className="flex flex-col gap-0.5">
-              <p className="px-3 pb-1 text-[0.68rem] font-semibold uppercase tracking-wider text-slate-400">{g.title}</p>
+            <div key={g.title} className="flex flex-col gap-1">
+              <p className="px-3 pb-1 text-[0.66rem] font-semibold uppercase tracking-[0.14em] text-slate-500">{g.title}</p>
               {g.links.map((l) => (
-                <NavLink key={l.href} href={l.href} label={l.label} icon={l.icon} />
+                <NavLink key={l.href} href={l.href} label={l.label} icon={l.icon} dark />
               ))}
             </div>
           ))}
         </nav>
-        <div className="border-t p-3">
-          <div className="flex items-center gap-3 rounded-lg px-2 py-2">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-100">
-              {initials(user.name, 2)}
-            </span>
+        <div className="relative m-3 rounded-2xl bg-white/[0.04] p-3 ring-1 ring-white/10">
+          <div className="flex items-center gap-3">
+            <Avatar name={user.name} size="lg" className="ring-white/10" />
             <span className="min-w-0 flex-1 leading-tight">
-              <span className="block truncate text-sm font-medium">{user.name}</span>
-              <span className="block text-xs text-muted-foreground">{ROLE_LABELS[user.role]}</span>
+              <span className="block truncate text-sm font-medium text-white">{user.name}</span>
+              <span className="block text-xs text-slate-400">{ROLE_LABELS[user.role]}</span>
             </span>
-          </div>
-        </div>
-      </aside>
-
-      {/* Top bar: notices and sign out; on small screens also the menu */}
-      <header className="sticky top-0 z-20 border-b bg-card/85 backdrop-blur supports-[backdrop-filter]:bg-card/70">
-        <div className="flex items-center gap-3 px-4 py-2.5 lg:px-8">
-          <Link href="/dashboard" className="flex min-w-0 items-center gap-2 lg:hidden">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-[0.65rem] font-bold text-white">
-              {initials(brand)}
-            </span>
-            <span className="truncate text-sm font-semibold">{brand}</span>
-          </Link>
-          <div className="ml-auto flex items-center gap-2 text-sm">
-            <Link
-              href="/notifications"
-              className="relative inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              title={unread ? `${unread} new notice${unread === 1 ? "" : "s"}` : "Notices"}
-            >
-              <IconBell />
-              <span className="hidden sm:inline">Notices</span>
-              {unread > 0 && (
-                <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[0.7rem] font-semibold leading-none text-white">
-                  {unreadText}
-                </span>
-              )}
-            </Link>
-            <span className="hidden items-center gap-2 sm:flex lg:hidden">
-              <span className="font-medium">{user.name}</span>
-              <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
-                {ROLE_LABELS[user.role]}
-              </span>
-            </span>
-            <form action="/auth/signout" method="post" className="hidden sm:block">
+            <form action="/auth/signout" method="post">
               <button
                 type="submit"
-                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-input bg-background px-3 text-sm font-medium shadow-sm transition-colors hover:bg-muted"
+                title="Sign out"
+                aria-label="Sign out"
+                className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
               >
-                Sign out
+                <IconLogout />
               </button>
             </form>
           </div>
         </div>
+      </aside>
+
+      {/* Top bar */}
+      <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/75 backdrop-blur-xl">
+        <div className="flex h-14 items-center gap-3 px-4 lg:h-16 lg:px-8">
+          <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5 lg:hidden">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-[0.65rem] font-bold text-white shadow-sm">
+              {initials(brand)}
+            </span>
+            <span className="truncate text-sm font-semibold">{brand}</span>
+          </Link>
+          <p className="hidden text-sm text-slate-500 lg:block">{longDate(todayIst())}</p>
+          <div className="ml-auto flex items-center gap-1.5 text-sm">
+            <Link
+              href="/notifications"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+              title={unread ? `${unread} new notice${unread === 1 ? "" : "s"}` : "Notices"}
+              aria-label="Notices"
+            >
+              <IconBell />
+              {unread > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 min-w-[1.15rem] rounded-full bg-rose-500 px-1 py-0.5 text-center text-[0.62rem] font-bold leading-none text-white ring-2 ring-white">
+                  {unreadText}
+                </span>
+              )}
+            </Link>
+            <span className="hidden items-center gap-2 rounded-full py-1 pl-1 pr-3 sm:flex lg:hidden">
+              <Avatar name={user.name} size="sm" />
+              <span className="font-medium">{user.name}</span>
+            </span>
+          </div>
+        </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 pt-5 pb-28 sm:pt-6 lg:px-8 lg:py-8">{children}</main>
+      <main className="mx-auto max-w-7xl px-4 pb-28 pt-5 sm:pt-7 lg:px-10 lg:pb-12 lg:pt-8">{children}</main>
 
       {/* Bottom menu on phones and tablets */}
       <MobileNav

@@ -96,7 +96,7 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
         <Link href="/compliances" className="text-sm text-muted-foreground hover:underline">
           ← Compliance types
         </Link>
-        <h1 className="text-2xl font-semibold">Map a compliance to many clients</h1>
+        <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">Map a compliance to many clients</h1>
       </div>
 
       {done !== "" && type && (

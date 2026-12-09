@@ -29,7 +29,7 @@ export default async function TemplatesPage() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Message templates</h1>
+        <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">Message templates</h1>
         <p className="text-sm text-muted-foreground">
           These messages are used for WhatsApp and email follow-ups on a task. Staff pick one and can edit the text before sending.
         </p>

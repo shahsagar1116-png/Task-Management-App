@@ -47,7 +47,7 @@ export default async function GenerateTasksPage({ searchParams }: { searchParams
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">Generate tasks</h1>
+        <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">Generate tasks</h1>
         <Link href="/tasks" className={buttonVariants({ variant: "outline" }) + " ml-auto"}>
           Back to tasks
         </Link>
