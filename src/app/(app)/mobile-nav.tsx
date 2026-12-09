@@ -8,6 +8,7 @@ import {
   IconCalendar,
   IconClients,
   IconCompliance,
+  IconGear,
   IconDashboard,
   IconSettings,
   IconTasks,
@@ -96,12 +97,16 @@ export function MobileNav({
               (open || moreActive ? "text-indigo-600" : "text-slate-500")
             }
           >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
-              <circle cx="5" cy="12" r="1" />
-              <circle cx="12" cy="12" r="1" />
-              <circle cx="19" cy="12" r="1" />
-            </svg>
-            More
+            {more.length > 0 ? (
+              <IconGear width={22} height={22} />
+            ) : (
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
+                <circle cx="5" cy="12" r="1" />
+                <circle cx="12" cy="12" r="1" />
+                <circle cx="19" cy="12" r="1" />
+              </svg>
+            )}
+            {more.length > 0 ? "Settings" : "More"}
           </button>
         </div>
       </nav>

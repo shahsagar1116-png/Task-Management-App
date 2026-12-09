@@ -4,6 +4,7 @@ import { ROLE_LABELS } from "@/lib/roles";
 import { todayIst } from "@/lib/compliance";
 import { NavLink } from "./nav-link";
 import { MobileNav } from "./mobile-nav";
+import { UserMenu } from "./user-menu";
 import { unreadNoticeCount } from "@/lib/notifications";
 import { Avatar } from "@/components/ui/avatar";
 import {
@@ -12,7 +13,6 @@ import {
   IconClients,
   IconCompliance,
   IconDashboard,
-  IconLogout,
   IconSettings,
   IconTasks,
   IconTemplate,
@@ -90,7 +90,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </span>
         </Link>
         <nav className="relative flex flex-1 flex-col gap-7 overflow-y-auto px-3 py-1">
-          {groups.map((g) => (
+          {groups.slice(0, 1).map((g) => (
             <div key={g.title} className="flex flex-col gap-1">
               <p className="px-3 pb-1 text-[0.66rem] font-semibold uppercase tracking-[0.14em] text-slate-500">{g.title}</p>
               {g.links.map((l) => (
@@ -99,25 +99,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </div>
           ))}
         </nav>
-        <div className="relative m-3 rounded-2xl bg-white/[0.04] p-3 ring-1 ring-white/10">
-          <div className="flex items-center gap-3">
-            <Avatar name={user.name} size="lg" className="ring-white/10" />
-            <span className="min-w-0 flex-1 leading-tight">
-              <span className="block truncate text-sm font-medium text-white">{user.name}</span>
-              <span className="block text-xs text-slate-400">{ROLE_LABELS[user.role]}</span>
-            </span>
-            <form action="/auth/signout" method="post">
-              <button
-                type="submit"
-                title="Sign out"
-                aria-label="Sign out"
-                className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
-              >
-                <IconLogout />
-              </button>
-            </form>
-          </div>
-        </div>
+        <UserMenu
+          userName={user.name}
+          roleLabel={ROLE_LABELS[user.role]}
+          links={(groups[1]?.links ?? []).map(({ href, label }) => ({ href, label }))}
+        />
       </aside>
 
       {/* Top bar */}
