@@ -7,6 +7,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { Select } from "@/components/ui/input";
 import { NotAllowed } from "../../not-allowed";
 import { AddUserForm } from "./add-user-form";
+import { RoleAccessTable } from "./role-access-table";
 import { changeRole, setActive } from "./actions";
 
 export const metadata = { title: "Users" };
@@ -110,6 +111,19 @@ export default async function UsersPage() {
               })}
             </tbody>
           </table>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>What each role can do</CardTitle>
+          <CardDescription>
+            These rules are enforced by the database, not just hidden on screen. Change a person&apos;s role in
+            the Team list above.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <RoleAccessTable />
         </CardContent>
       </Card>
     </div>
