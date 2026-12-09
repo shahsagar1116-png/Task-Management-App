@@ -10,10 +10,10 @@ export function Alert({
     <div
       role={tone === "error" ? "alert" : "status"}
       className={cn(
-        "rounded-md border px-4 py-3 text-sm",
-        tone === "error" && "border-destructive/40 bg-destructive/10 text-destructive",
-        tone === "success" && "border-green-600/30 bg-green-600/10 text-green-800",
-        tone === "info" && "border-border bg-muted",
+        "rounded-lg border px-4 py-3 text-sm",
+        tone === "error" && "border-red-200 bg-red-50 text-red-700",
+        tone === "success" && "border-emerald-200 bg-emerald-50 text-emerald-800",
+        tone === "info" && "border-indigo-100 bg-indigo-50/60 text-slate-700",
         className,
       )}
       {...props}

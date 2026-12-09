@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MobileCollapse } from "@/components/ui/mobile-collapse";
 import { requireSession } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { listComplianceTypes } from "@/lib/compliance-db";
@@ -87,7 +88,7 @@ export default async function TasksPage({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-semibold">{isManager ? "Tasks" : "My tasks"}</h1>
-        <div className="flex rounded-md border bg-card p-0.5 text-sm">
+        <div className="flex rounded-xl border bg-card p-0.5 text-sm">
           {(["list", "board"] as const).map((v) => (
             <Link
               key={v}
@@ -131,6 +132,7 @@ export default async function TasksPage({
         })}
       </div>
 
+      <MobileCollapse label="Search and filters">
       <Card>
         <CardContent className="pt-6">
           <form method="get" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -240,6 +242,7 @@ export default async function TasksPage({
           </form>
         </CardContent>
       </Card>
+      </MobileCollapse>
 
       {params.removed === "1" && <Alert tone="success">Task archived. Tick “Show archived tasks” to bring it back.</Alert>}
       {error && <Alert tone="error">Could not load tasks: {error}</Alert>}
@@ -282,17 +285,17 @@ function Board({ rows, today, status }: { rows: TableRow[]; today: string; statu
   const columns: TaskStatus[] =
     status === "open" ? OPEN_STATUSES : status === "closed" ? CLOSED_STATUSES : status === "all" ? [...TASK_STATUSES] : [status as TaskStatus];
   return (
-    <div className="flex gap-3 overflow-x-auto pb-2">
+    <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
       {columns.map((s) => {
         const items = rows.filter((r) => r.status === s);
         return (
-          <div key={s} className="flex w-72 shrink-0 flex-col gap-2 rounded-lg bg-slate-200/60 p-2">
+          <div key={s} className="flex w-[85vw] max-w-xs shrink-0 snap-start flex-col gap-2 rounded-xl bg-slate-200/50 p-2 sm:w-72">
             <div className="flex items-center justify-between px-1 text-sm font-medium">
               {TASK_STATUS_LABELS[s]}
               <span className="rounded bg-card px-2 text-xs text-muted-foreground">{items.length}</span>
             </div>
             {items.map((r) => (
-              <Link key={r.id} href={`/tasks/${r.id}`} className="flex flex-col gap-1 rounded-md border bg-card p-2 text-sm shadow-sm hover:border-primary">
+              <Link key={r.id} href={`/tasks/${r.id}`} className="flex flex-col gap-1 rounded-xl border bg-card p-2 text-sm shadow-sm hover:border-primary">
                 <span className="font-medium">
                   {r.title} <PriorityBadge priority={r.priority} />
                 </span>

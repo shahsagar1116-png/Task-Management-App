@@ -72,7 +72,7 @@ export function ImportForm() {
             const f = e.target.files?.[0];
             setFileSig(f ? `${f.name}|${f.size}|${f.lastModified}` : "");
           }}
-          className="text-sm file:mr-3 file:rounded-md file:border file:border-input file:bg-background file:px-3 file:py-1.5 file:text-sm"
+          className="text-sm file:mr-3 file:rounded-lg file:border file:border-input file:bg-background file:px-3 file:py-1.5 file:text-sm"
         />
         <Button type="submit" variant={rows ? "outline" : "default"} disabled={pending || !fileSig}>
           {pending ? "Working…" : rows ? "Check again" : "Check file"}
@@ -84,14 +84,14 @@ export function ImportForm() {
       {rows && (
         <>
           <div className="grid gap-2 text-sm sm:grid-cols-3">
-            <div className="rounded-md border border-green-600/30 bg-green-600/10 px-3 py-2">
+            <div className="rounded-lg border border-green-600/30 bg-green-600/10 px-3 py-2">
               <span className="text-lg font-semibold">{nNew}</span> will be added
               {nWarn > 0 && <span className="text-muted-foreground"> ({nWarn} with warnings)</span>}
             </div>
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2">
+            <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2">
               <span className="text-lg font-semibold">{nErr}</span> have errors and will be left out
             </div>
-            <div className="rounded-md border bg-muted px-3 py-2">
+            <div className="rounded-lg border bg-muted px-3 py-2">
               <span className="text-lg font-semibold">{nExists}</span> already in the app, will be skipped
             </div>
           </div>
@@ -128,7 +128,7 @@ export function ImportForm() {
             </button>
           </div>
 
-          <div className="overflow-x-auto rounded-md border">
+          <div className="overflow-x-auto rounded-lg border">
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="border-b bg-muted/50 text-muted-foreground">
                 <tr>
