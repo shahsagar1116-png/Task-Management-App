@@ -27,7 +27,7 @@ export const ROLE_ACCESS: AccessGroup[] = [
       { action: "Add and edit clients", partner: true, manager: true, staff: false },
       { action: "Import clients from Excel", partner: true, manager: true, staff: false },
       { action: "Export the client list to Excel", partner: true, manager: true, staff: false },
-      { action: "Delete (archive) and restore clients", partner: true, manager: false, staff: false },
+      { action: "Archive and unarchive clients", partner: true, manager: false, staff: false },
     ],
   },
   {
@@ -53,7 +53,7 @@ export const ROLE_ACCESS: AccessGroup[] = [
       { action: "Comments, tick and add checklist documents", partner: true, manager: true, staff: "Own tasks only" },
       { action: "Remove a document from a checklist", partner: true, manager: false, staff: false },
       { action: "Export tasks to Excel", partner: "All tasks", manager: "All tasks", staff: "Own tasks only" },
-      { action: "Delete (archive) and restore tasks", partner: true, manager: false, staff: false },
+      { action: "Archive and unarchive tasks", partner: true, manager: false, staff: false },
     ],
   },
   {
