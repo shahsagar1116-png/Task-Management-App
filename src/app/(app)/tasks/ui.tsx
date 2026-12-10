@@ -1,6 +1,16 @@
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { PRIORITY_LABELS, TASK_STATUS_LABELS, TASK_STATUS_STYLES, dueTone, type Priority, type TaskStatus } from "@/lib/tasks";
+import {
+  PRIORITY_LABELS,
+  TASK_STATUS_LABELS,
+  TASK_STATUS_STYLES,
+  dayCount,
+  daysBetween,
+  dueTone,
+  isClosed,
+  type Priority,
+  type TaskStatus,
+} from "@/lib/tasks";
 
 export function StatusBadge({ status }: { status: TaskStatus }) {
   return (
@@ -39,7 +49,31 @@ export function DueDate({ due, status, today }: { due: string | null; status: Ta
       title={tone === "overdue" ? "Overdue" : tone === "soon" ? "Due within 3 days" : undefined}
     >
       {formatDate(due)}
-      {tone === "overdue" && " · Overdue"}
+      {tone === "overdue" && ` · ${dayCount(daysBetween(due, today))} late`}
+    </span>
+  );
+}
+
+/** "6 days in this stage", in red when the task looks stuck. Nothing for closed tasks. */
+export function StageAge({
+  stage,
+  status,
+  long,
+}: {
+  stage: { days: number; stuck: boolean } | null;
+  status: TaskStatus;
+  long?: boolean;
+}) {
+  if (!stage || isClosed(status)) return null;
+  if (!long && stage.days === 0) return null;
+  const text = stage.days === 0 ? "Moved to this stage today" : `${dayCount(stage.days)} ${long ? "in this stage" : "here"}`;
+  return (
+    <span
+      className={cn("whitespace-nowrap text-xs", stage.stuck ? "font-medium text-rose-600" : "text-muted-foreground")}
+      title={stage.stuck ? "No movement for a while" : "Time in this status"}
+    >
+      {stage.stuck && "⚠ "}
+      {text}
     </span>
   );
 }

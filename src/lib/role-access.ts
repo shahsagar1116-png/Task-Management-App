@@ -63,7 +63,7 @@ export const ROLE_ACCESS: AccessGroup[] = [
       },
       {
         action: "Mark \"Filed / Completed\" or \"Not applicable\"",
-        hint: "Also reopen a closed task and change the ARN or filing date",
+        hint: "Also file own work straight from In progress, reopen a closed task, and change the ARN or filing date",
         perm: "tasks_close",
       },
       { action: "Archive and unarchive tasks", hint: "Also remove a document from a checklist", perm: "tasks_archive" },

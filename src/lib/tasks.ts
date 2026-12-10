@@ -59,7 +59,8 @@ export function canMove(from: TaskStatus, to: TaskStatus, isManager: boolean): b
   if (from === to) return false;
   if (STAFF_MOVES.some(([a, b]) => a === from && b === to)) return true;
   if (!isManager) return false;
-  if (from === "ready_for_review" && to === "filed") return true;
+  // Filing: after review, or straight from In progress when they did the work.
+  if ((from === "ready_for_review" || from === "in_progress") && to === "filed") return true;
   if (to === "not_applicable" && !isClosed(from)) return true;
   // Reopen a task closed by mistake.
   if (isClosed(from) && to === "in_progress") return true;
@@ -83,6 +84,38 @@ export function addDays(iso: string, n: number): string {
 export function endOfWeek(iso: string): string {
   const dow = new Date(`${iso}T00:00:00Z`).getUTCDay(); // 0 = Sunday
   return addDays(iso, dow === 0 ? 0 : 7 - dow);
+}
+
+/** Whole days from one date (YYYY-MM-DD) to another; negative when earlier. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY);
+}
+
+/** "1 day", "6 days". */
+export const dayCount = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
+
+/** The date (YYYY-MM-DD, India time) of a timestamp. */
+export function istDate(at: string): string {
+  return new Date(new Date(at).getTime() + 330 * 60_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Days an open task may sit in one status before it counts as stuck. The
+ * "Stuck" task filter and the dashboard's "Needs attention" list use these.
+ */
+export const STUCK_AFTER_DAYS: Record<"not_started" | "waiting_on_client" | "in_progress" | "ready_for_review", number> = {
+  not_started: 7,
+  waiting_on_client: 10,
+  in_progress: 7,
+  ready_for_review: 2,
+};
+
+/** Days in the current status, and whether that is too long (closed tasks are never stuck). */
+export function stageAge(status: TaskStatus, changedAt: string | null, today: string): { days: number; stuck: boolean } | null {
+  if (!changedAt) return null;
+  const days = Math.max(0, daysBetween(istDate(changedAt), today));
+  if (isClosed(status)) return { days, stuck: false };
+  return { days, stuck: days >= STUCK_AFTER_DAYS[status as keyof typeof STUCK_AFTER_DAYS] };
 }
 
 export type DueTone = "overdue" | "soon" | null;

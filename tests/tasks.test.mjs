@@ -1,7 +1,17 @@
 // Unit tests for the task workflow rules. Run with: npm run test:unit
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addDays, canMove, dueTone, endOfWeek, nextStatuses, taskDbError, taskTitle } from "../src/lib/tasks.ts";
+import { addDays, canMove, daysBetween, dueTone, endOfWeek, istDate, nextStatuses, stageAge, taskDbError, taskTitle } from "../src/lib/tasks.ts";
+
+test("days in the current stage and when work is stuck", () => {
+  assert.equal(daysBetween("2026-12-01", "2026-12-10"), 9);
+  assert.equal(daysBetween("2026-12-10", "2026-12-01"), -9);
+  assert.equal(istDate("2026-12-09T20:00:00Z"), "2026-12-10"); // 1:30 AM IST next day
+  assert.deepEqual(stageAge("ready_for_review", "2026-12-08T05:00:00Z", "2026-12-10"), { days: 2, stuck: true });
+  assert.deepEqual(stageAge("in_progress", "2026-12-08T05:00:00Z", "2026-12-10"), { days: 2, stuck: false });
+  assert.deepEqual(stageAge("filed", "2026-11-01T05:00:00Z", "2026-12-10"), { days: 39, stuck: false });
+  assert.equal(stageAge("in_progress", null, "2026-12-10"), null);
+});
 
 test("staff move work forward but never close it", () => {
   assert.deepEqual(nextStatuses("not_started", false), ["waiting_on_client", "in_progress"]);
@@ -14,7 +24,9 @@ test("staff move work forward but never close it", () => {
 test("partner or manager files, marks not applicable, and reopens", () => {
   assert.deepEqual(nextStatuses("ready_for_review", true), ["in_progress", "filed", "not_applicable"]);
   assert.deepEqual(nextStatuses("not_started", true), ["waiting_on_client", "in_progress", "not_applicable"]);
-  assert.equal(canMove("in_progress", "filed", true), false);
+  assert.equal(canMove("in_progress", "filed", true), true);
+  assert.equal(canMove("in_progress", "filed", false), false);
+  assert.equal(canMove("not_started", "filed", true), false);
   assert.deepEqual(nextStatuses("filed", true), ["in_progress"]);
   assert.deepEqual(nextStatuses("not_applicable", true), ["in_progress"]);
 });

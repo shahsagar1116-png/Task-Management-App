@@ -4,15 +4,26 @@ import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/format";
 import { todayIst } from "@/lib/compliance";
-import { TASK_STATUS_LABELS, addDays, isTaskStatus, nextStatuses, type Priority, type TaskStatus } from "@/lib/tasks";
+import {
+  TASK_STATUS_LABELS,
+  addDays,
+  dayCount,
+  daysBetween,
+  istDate,
+  isTaskStatus,
+  nextStatuses,
+  stageAge,
+  type Priority,
+  type TaskStatus,
+} from "@/lib/tasks";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert } from "@/components/ui/alert";
 import { CheckboxSubmit, SubmitButton, TextSubmit } from "@/components/ui/submit-button";
 import { userOptions } from "../query";
-import { DueDate, PriorityBadge, StatusBadge, TaskProgress } from "../ui";
+import { DueDate, PriorityBadge, StageAge, StatusBadge, TaskProgress } from "../ui";
 import { Avatar, Person } from "@/components/ui/avatar";
 import { removeDocument, setTaskDeleted, toggleDocument } from "../actions";
-import { AddDocumentForm, CommentForm, DetailsForm, StatusForm } from "./forms";
+import { AddDocumentForm, CommentForm, DetailsForm, NextStepForm } from "./forms";
 import { FollowUpPanel } from "./followup-panel";
 import { templatesForSending } from "@/lib/followups-db";
 import { emailConfigured, emailTestMode } from "@/lib/email";
@@ -36,6 +47,7 @@ type Task = {
   source: "recurring" | "manual";
   next_follow_up_on: string | null;
   status_reason: string | null;
+  status_changed_at: string | null;
   is_deleted: boolean;
   created_at: string;
   clients: {
@@ -92,7 +104,7 @@ export default async function TaskPage({
   const taskP = supabase
     .from("tasks")
     .select(
-      "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, remarks, assigned_to, reviewer_id, client_id, source, next_follow_up_on, status_reason, is_deleted, created_at, clients(name, client_code, contact_person, email, mobile, whatsapp_number), compliance_types(name, requires_ack)",
+      "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, remarks, assigned_to, reviewer_id, client_id, source, next_follow_up_on, status_reason, status_changed_at, is_deleted, created_at, clients(name, client_code, contact_person, email, mobile, whatsapp_number), compliance_types(name, requires_ack)",
     )
     .eq("id", id)
     .maybeSingle<Task>();
@@ -158,6 +170,52 @@ export default async function TaskPage({
     task_title: t.title,
     firm_name: session.firmName,
   };
+  const stage = stageAge(t.status, t.status_changed_at, today);
+  const isMine = t.assigned_to === session.user.id;
+  const reviewers = active.filter((u) => u.role !== "staff");
+  const defaultReviewer =
+    (t.reviewer_id && reviewers.some((u) => u.id === t.reviewer_id) ? t.reviewer_id : null) ??
+    reviewers.find((u) => u.role === "partner")?.id ??
+    reviewers[0]?.id ??
+    "";
+  const who = (uid: string | null) => (uid ? (uid === session.user.id ? "you" : (name.get(uid) ?? "someone")) : "");
+
+  // Sent back from review: show the reviewer's note at the top until the task moves on.
+  const lastMove = (activity ?? []).find((a) => a.action === "status_change");
+  const sentBack =
+    t.status === "in_progress" && lastMove?.old_value === "ready_for_review" && lastMove.new_value === "in_progress"
+      ? {
+          by: who(lastMove.user_id) || "The reviewer",
+          on: lastMove.at,
+          note: (activity ?? []).find(
+            (a) => a.action === "comment" && a.user_id === lastMove.user_id && Math.abs(Date.parse(a.at) - Date.parse(lastMove.at)) < 120_000,
+          )?.comment,
+        }
+      : null;
+
+  const since = t.status_changed_at ? formatDate(istDate(t.status_changed_at)) : null;
+  const late = t.due_date && t.due_date < today ? ` It is ${dayCount(daysBetween(t.due_date, today))} past the due date.` : "";
+  const hint = (() => {
+    switch (t.status) {
+      case "not_started":
+        return `Not started yet${t.assigned_to ? ` (assigned to ${who(t.assigned_to)})` : ", and nobody is assigned"}.${late}`;
+      case "waiting_on_client":
+        return `Waiting on the client${since ? ` since ${since}` : ""}. ${pending ? `${pending} document${pending === 1 ? "" : "s"} still pending` : "All documents on the checklist are received"}${t.next_follow_up_on ? `; next follow-up ${formatDate(t.next_follow_up_on)}` : ""}.${late}`;
+      case "in_progress":
+        return canClose && isMine
+          ? `In progress. When done, mark it filed yourself or send it to someone for review.${late}`
+          : `In progress${t.assigned_to ? ` with ${who(t.assigned_to)}` : ""}. When the work is ready, send it for review.${late}`;
+      case "ready_for_review":
+        return canClose && (!t.reviewer_id || t.reviewer_id === session.user.id)
+          ? `Waiting for your review${since ? ` since ${since}` : ""}. Check the work, then approve and mark it filed, or send it back with a note.`
+          : `Sent for review${t.reviewer_id ? ` to ${who(t.reviewer_id)}` : ""}${since ? ` on ${since}` : ""}. You will get a notice if it comes back.`;
+      case "filed":
+        return `Filed${t.completed_on ? ` on ${formatDate(t.completed_on)}` : ""}${t.acknowledgement_no ? `, ARN ${t.acknowledgement_no}` : ""}. Nothing more to do.`;
+      case "not_applicable":
+        return `Marked not applicable${t.status_reason ? `: ${t.status_reason}` : ""}.`;
+    }
+  })();
+
   const clientEmail = isEmail(t.clients?.email) ? t.clients!.email!.trim() : null;
   const clientWhatsapp = whatsappNumber(t.clients?.whatsapp_number || t.clients?.mobile);
 
@@ -197,6 +255,7 @@ export default async function TaskPage({
             </h1>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-500">
               <StatusBadge status={t.status} /> <PriorityBadge priority={t.priority} />
+              <StageAge stage={stage} status={t.status} long />
               {t.clients?.name && <span>{t.clients.name}</span>}
             </div>
           </div>
@@ -216,10 +275,47 @@ export default async function TaskPage({
       </section>
 
       {sp.created && <Alert tone="success">Task created.</Alert>}
+      {sentBack && (
+        <Alert tone="error">
+          <span className="font-medium">Sent back for correction</span> by {sentBack.by} on {formatDate(istDate(sentBack.on))}
+          {sentBack.note ? (
+            <>
+              : <span className="whitespace-pre-wrap">“{sentBack.note}”</span>
+            </>
+          ) : (
+            "."
+          )}
+        </Alert>
+      )}
       {t.is_deleted && <Alert tone="error">This task is archived. Click “Unarchive task” to bring it back.</Alert>}
 
       <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
         <div className="flex flex-col gap-4">
+          {canEdit && (
+            <Card className="border-indigo-200/80 ring-1 ring-indigo-100">
+              <CardHeader>
+                <CardTitle>Next step</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <NextStepForm
+                  key={t.status}
+                  id={t.id}
+                  current={t.status}
+                  options={nextStatuses(t.status, canClose)}
+                  needsAck={!!t.compliance_types?.requires_ack}
+                  ack={t.acknowledgement_no ?? ""}
+                  today={today}
+                  canClose={canClose}
+                  isMine={isMine}
+                  hint={hint}
+                  reviewers={reviewers.map((u) => ({ id: u.id, name: u.id === session.user.id ? `${u.name} (you)` : u.name }))}
+                  defaultReviewer={defaultReviewer}
+                  defaultFollowUp={addDays(today, 3)}
+                />
+              </CardContent>
+            </Card>
+          )}
+
           <Card>
             <CardContent className="pt-6">
               <dl className="grid grid-cols-[minmax(0,7.5rem)_1fr] gap-x-4 gap-y-3 text-sm sm:grid-cols-[160px_1fr] sm:gap-x-6">
@@ -233,26 +329,6 @@ export default async function TaskPage({
               {t.remarks && <p className="mt-4 whitespace-pre-wrap rounded bg-muted p-3 text-sm">{t.remarks}</p>}
             </CardContent>
           </Card>
-
-          {canEdit && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Change status</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <StatusForm
-                  key={t.status}
-                  id={t.id}
-                  current={t.status}
-                  options={nextStatuses(t.status, canClose)}
-                  needsAck={!!t.compliance_types?.requires_ack}
-                  ack={t.acknowledgement_no ?? ""}
-                  today={today}
-                  canClose={canClose}
-                />
-              </CardContent>
-            </Card>
-          )}
 
           <Card>
             <CardHeader>
@@ -325,7 +401,7 @@ export default async function TaskPage({
                     needs_ack: !!t.compliance_types?.requires_ack,
                   }}
                   assignees={active.map((u) => ({ id: u.id, name: u.name }))}
-                  reviewers={active.filter((u) => u.role !== "staff").map((u) => ({ id: u.id, name: u.name }))}
+                  reviewers={reviewers.map((u) => ({ id: u.id, name: u.name }))}
                 />
               </CardContent>
             </Card>

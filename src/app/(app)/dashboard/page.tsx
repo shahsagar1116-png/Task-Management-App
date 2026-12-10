@@ -6,14 +6,15 @@ import { ROLE_LABELS } from "@/lib/roles";
 import { listComplianceTypes } from "@/lib/compliance-db";
 import { fyLabel, fyStartYear, periodsForFy, todayIst } from "@/lib/compliance";
 import { EMPTY_SUMMARY, GRID_LABELS, buildGrid, type DashboardSummary, type GridClient, type GridTask } from "@/lib/dashboard";
-import { TASK_STATUSES, TASK_STATUS_LABELS, TASK_STATUS_STYLES } from "@/lib/tasks";
+import { TASK_STATUSES, TASK_STATUS_LABELS, TASK_STATUS_STYLES, stageAge, type TaskStatus } from "@/lib/tasks";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label, Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
-import { userOptions } from "../tasks/query";
+import { stuckFilter, userOptions } from "../tasks/query";
+import { StageAge, StatusBadge } from "../tasks/ui";
 import { Avatar } from "@/components/ui/avatar";
 import { IconAlert, IconArrowRight, IconCheckCircle, IconClock, IconEye, IconHourglass } from "@/components/ui/icons";
 
@@ -27,6 +28,16 @@ type FollowUpRow = {
   assigned_to: string | null;
   clients: { name: string } | null;
 };
+type AttentionRow = {
+  id: string;
+  title: string;
+  status: TaskStatus;
+  status_changed_at: string | null;
+  assigned_to: string | null;
+  reviewer_id: string | null;
+  clients: { name: string } | null;
+};
+const ATTENTION_COLUMNS = "id, title, status, status_changed_at, assigned_to, reviewer_id, clients(name)";
 type GridTaskRow = GridTask & { clients: { name: string; client_code: string | null } | null };
 type MappingRow = { client_id: string; clients: { name: string; client_code: string | null; active: boolean; is_deleted: boolean } | null };
 
@@ -42,8 +53,9 @@ export default async function DashboardPage({
 
   // The login check and everything that does not depend on the chosen
   // compliance, in parallel. Row Level Security limits what staff get back.
-  const [session, params, summaryRes, users, { types }, followUpsRes] = await Promise.all([
-    requireSession(),
+  const sessionP = requireSession();
+  const [session, params, summaryRes, users, { types }, followUpsRes, stuckRes, reviewRes] = await Promise.all([
+    sessionP,
     searchParams,
     supabase.rpc("dashboard_summary", { p_today: today }),
     userOptions(),
@@ -58,6 +70,27 @@ export default async function DashboardPage({
       .order("title")
       .limit(20)
       .returns<FollowUpRow[]>(),
+    // Work that has not moved for a while (same rule as the "Stuck" task filter).
+    supabase
+      .from("tasks")
+      .select(ATTENTION_COLUMNS, { count: "exact" })
+      .eq("is_deleted", false)
+      .or(stuckFilter(today))
+      .order("status_changed_at")
+      .limit(8)
+      .returns<AttentionRow[]>(),
+    // Ready for review by me (or with no reviewer): same rule as "For my review".
+    sessionP.then((s) =>
+      supabase
+        .from("tasks")
+        .select(ATTENTION_COLUMNS, { count: "exact" })
+        .eq("is_deleted", false)
+        .eq("status", "ready_for_review")
+        .or(`reviewer_id.eq.${s.user.id},reviewer_id.is.null`)
+        .order("status_changed_at")
+        .limit(8)
+        .returns<AttentionRow[]>(),
+    ),
   ]);
   const { user } = session;
   const isManager = can(session, "tasks_all");
@@ -142,6 +175,34 @@ export default async function DashboardPage({
     href: `/tasks?staff=${w.user_id ?? "none"}`,
   }));
   const followUps = followUpsRes.data ?? [];
+  const canReview = can(session, "tasks_close");
+  const stuck = stuckRes.data ?? [];
+  const toReview = canReview ? (reviewRes.data ?? []) : [];
+  const attention = (rows: AttentionRow[], reviewList = false) => (
+    <ul className="divide-y text-sm">
+      {rows.map((t) => {
+        const person = t.assigned_to;
+        return (
+          <li key={t.id} className="flex items-center gap-3 py-2.5">
+            <Avatar name={t.clients?.name ?? t.title} square />
+            <div className="min-w-0 flex-1">
+              <Link href={`/tasks/${t.id}`} className="font-medium hover:underline">
+                {t.title}
+              </Link>
+              <div className="truncate text-xs text-muted-foreground">
+                {t.clients?.name ?? ""}
+                {isManager ? ` · ${person ? (userName.get(person) ?? "") : "Not assigned"}` : ""}
+              </div>
+            </div>
+            <span className="flex shrink-0 flex-col items-end gap-1">
+              {!reviewList && <StatusBadge status={t.status} />}
+              <StageAge stage={stageAge(t.status, t.status_changed_at, today)} status={t.status} />
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -209,6 +270,60 @@ export default async function DashboardPage({
             </span>
           </Link>
         ))}
+      </div>
+
+      {/* What needs a push: reviews waiting and work that has not moved */}
+      <div className={cn("grid gap-6", canReview && "lg:grid-cols-2")}>
+        {canReview && (
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                Waiting for your review{" "}
+                <Link
+                  href="/tasks?due=review"
+                  className="ml-1 rounded-full bg-sky-50 px-2 py-0.5 align-middle text-xs font-semibold text-sky-700 hover:bg-sky-100"
+                >
+                  {reviewRes.count ?? toReview.length}
+                </Link>
+              </CardTitle>
+              <CardDescription>Prepared by the team. Open one to approve and file it, or send it back with a note.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {toReview.length === 0 ? <p className="text-sm text-muted-foreground">Nothing waiting for you.</p> : attention(toReview, true)}
+              {(reviewRes.count ?? 0) > toReview.length && (
+                <Link href="/tasks?due=review" className="mt-2 inline-block text-sm text-primary hover:underline">
+                  See all {reviewRes.count}
+                </Link>
+              )}
+            </CardContent>
+          </Card>
+        )}
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              Stuck work{" "}
+              <Link
+                href="/tasks?due=stuck"
+                className={cn(
+                  "ml-1 rounded-full px-2 py-0.5 align-middle text-xs font-semibold",
+                  (stuckRes.count ?? 0) > 0 ? "bg-rose-50 text-rose-700 hover:bg-rose-100" : "bg-slate-100 text-slate-600",
+                )}
+              >
+                {stuckRes.count ?? stuck.length}
+              </Link>
+            </CardTitle>
+            <CardDescription>Open tasks whose status has not changed for a while, longest first.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {stuckRes.error && <Alert tone="error">Could not load stuck work: {stuckRes.error.message}</Alert>}
+            {stuck.length === 0 ? <p className="text-sm text-muted-foreground">Nothing stuck. Everything is moving.</p> : attention(stuck)}
+            {(stuckRes.count ?? 0) > stuck.length && (
+              <Link href="/tasks?due=stuck" className="mt-2 inline-block text-sm text-primary hover:underline">
+                See all {stuckRes.count}
+              </Link>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
