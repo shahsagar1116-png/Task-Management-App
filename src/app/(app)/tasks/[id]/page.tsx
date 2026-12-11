@@ -16,7 +16,7 @@ import {
   type Priority,
   type TaskStatus,
 } from "@/lib/tasks";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle, CollapsibleCard } from "@/components/ui/card";
 import { Alert } from "@/components/ui/alert";
 import { CheckboxSubmit, SubmitButton, TextSubmit } from "@/components/ui/submit-button";
 import { userOptions } from "../query";
@@ -243,7 +243,7 @@ export default async function TaskPage({
 
   return (
     <div className="flex flex-col gap-4">
-      <section className="rounded-3xl border border-slate-200/70 bg-card p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)] sm:p-6">
+      <section className="rounded-3xl border border-slate-200/70 bg-card p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)] sm:p-5">
         <div className="flex flex-col items-start gap-4 sm:flex-row">
           <Avatar name={t.clients?.name ?? t.title} size="xl" square className="hidden sm:inline-flex" />
           <div className="min-w-0 flex-1">
@@ -269,7 +269,7 @@ export default async function TaskPage({
           </form>
         )}
         </div>
-        <div className="mt-6 border-t border-slate-100 pt-5">
+        <div className="mt-4 border-t border-slate-100 pt-4">
           <TaskProgress status={t.status} />
         </div>
       </section>
@@ -316,9 +316,12 @@ export default async function TaskPage({
             </Card>
           )}
 
-          <Card>
-            <CardContent className="pt-6">
-              <dl className="grid grid-cols-[minmax(0,7.5rem)_1fr] gap-x-4 gap-y-3 text-sm sm:grid-cols-[160px_1fr] sm:gap-x-6">
+          <Card className="lg:hidden">
+            <CardHeader className="pb-2">
+              <CardTitle>Details</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <dl className="grid grid-cols-[7.5rem_1fr] gap-x-3 gap-y-2.5 text-sm">
                 {facts.map(([k, v]) => (
                   <div key={k} className="contents">
                     <dt className="text-muted-foreground">{k}</dt>
@@ -326,7 +329,7 @@ export default async function TaskPage({
                   </div>
                 ))}
               </dl>
-              {t.remarks && <p className="mt-4 whitespace-pre-wrap rounded bg-muted p-3 text-sm">{t.remarks}</p>}
+              {t.remarks && <p className="mt-3 whitespace-pre-wrap rounded-lg bg-muted p-2.5 text-sm">{t.remarks}</p>}
             </CardContent>
           </Card>
 
@@ -345,7 +348,7 @@ export default async function TaskPage({
               {(docs ?? []).length === 0 && <p className="text-sm text-muted-foreground">No documents on the checklist.</p>}
               <ul className="divide-y text-sm">
                 {(docs ?? []).map((d) => (
-                  <li key={d.id} className="flex items-center gap-3 py-2">
+                  <li key={d.id} className="flex items-center gap-3 py-1.5">
                     <form action={toggleDocument}>
                       <input type="hidden" name="doc_id" value={d.id} />
                       <input type="hidden" name="task_id" value={t.id} />
@@ -376,12 +379,53 @@ export default async function TaskPage({
             </CardContent>
           </Card>
 
+          {canEdit && t.client_id && (
+            <CollapsibleCard
+              title="Request documents"
+              extra={pendingDocs.length ? `${pendingDocs.length} pending on the checklist` : "nothing pending on the checklist"}
+              defaultOpen={pendingDocs.length > 0 && ["not_started", "waiting_on_client", "in_progress"].includes(t.status)}
+            >
+                <FollowUpPanel
+                  key={`${t.status}|${pendingDocs.join("|")}`}
+                  taskId={t.id}
+                  templates={templates}
+                  data={messageData}
+                  whatsapp={clientWhatsapp}
+                  email={clientEmail}
+                  emailReady={emailConfigured()}
+                  testMode={emailTestMode()}
+                  today={today}
+                  defaultNext={t.status === "waiting_on_client" && t.next_follow_up_on && t.next_follow_up_on > today ? t.next_follow_up_on : addDays(today, 3)}
+                  canSetWaiting={t.status === "not_started" || t.status === "in_progress"}
+                  isWaiting={t.status === "waiting_on_client"}
+                />
+            </CollapsibleCard>
+          )}
+
+          <CollapsibleCard
+            title="Follow-up history"
+            extra={(followUps ?? []).length ? `${(followUps ?? []).length} logged` : "none yet"}
+          >
+              {(followUps ?? []).length === 0 ? (
+                <p className="text-sm text-muted-foreground">No follow-ups yet.</p>
+              ) : (
+                <ul className="divide-y text-sm">
+                  {(followUps ?? []).map((f) => (
+                    <li key={f.id} className="py-2">
+                      <div className="text-xs text-muted-foreground">
+                        {formatDate(f.sent_on)} {istTime(f.sent_on)} · {CHANNEL_LABELS[f.channel as keyof typeof CHANNEL_LABELS] ?? f.channel}
+                        {f.sent_to ? ` to ${f.sent_to}` : ""} · {f.sent_by ? (name.get(f.sent_by) ?? "Someone") : "Automatic reminder"}
+                        {f.next_follow_up_on ? ` · next follow-up ${formatDate(f.next_follow_up_on)}` : ""}
+                      </div>
+                      {f.message && <p className="whitespace-pre-wrap">{f.message}</p>}
+                      {f.client_response && <p className="text-muted-foreground">Client: {f.client_response}</p>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+          </CollapsibleCard>
           {canEdit && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Edit details</CardTitle>
-              </CardHeader>
-              <CardContent>
+            <CollapsibleCard title="Edit details" extra="title, people, due date, priority, remarks">
                 <DetailsForm
                   id={t.id}
                   canAssign={canAssign}
@@ -403,66 +447,30 @@ export default async function TaskPage({
                   assignees={active.map((u) => ({ id: u.id, name: u.name }))}
                   reviewers={reviewers.map((u) => ({ id: u.id, name: u.name }))}
                 />
-              </CardContent>
-            </Card>
+            </CollapsibleCard>
           )}
 
-          {canEdit && t.client_id && (
-            <Card>
-              <CardHeader>
-                <CardTitle>
-                  Request documents{" "}
-                  <span className="text-sm font-normal text-muted-foreground">
-                    {pendingDocs.length ? `${pendingDocs.length} pending on the checklist` : "nothing pending on the checklist"}
-                  </span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <FollowUpPanel
-                  key={`${t.status}|${pendingDocs.join("|")}`}
-                  taskId={t.id}
-                  templates={templates}
-                  data={messageData}
-                  whatsapp={clientWhatsapp}
-                  email={clientEmail}
-                  emailReady={emailConfigured()}
-                  testMode={emailTestMode()}
-                  today={today}
-                  defaultNext={t.status === "waiting_on_client" && t.next_follow_up_on && t.next_follow_up_on > today ? t.next_follow_up_on : addDays(today, 3)}
-                  canSetWaiting={t.status === "not_started" || t.status === "in_progress"}
-                  isWaiting={t.status === "waiting_on_client"}
-                />
-              </CardContent>
-            </Card>
-          )}
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Follow-up log</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {(followUps ?? []).length === 0 ? (
-                <p className="text-sm text-muted-foreground">No follow-ups yet.</p>
-              ) : (
-                <ul className="divide-y text-sm">
-                  {(followUps ?? []).map((f) => (
-                    <li key={f.id} className="py-2">
-                      <div className="text-xs text-muted-foreground">
-                        {formatDate(f.sent_on)} {istTime(f.sent_on)} · {CHANNEL_LABELS[f.channel as keyof typeof CHANNEL_LABELS] ?? f.channel}
-                        {f.sent_to ? ` to ${f.sent_to}` : ""} · {f.sent_by ? (name.get(f.sent_by) ?? "Someone") : "Automatic reminder"}
-                        {f.next_follow_up_on ? ` · next follow-up ${formatDate(f.next_follow_up_on)}` : ""}
-                      </div>
-                      {f.message && <p className="whitespace-pre-wrap">{f.message}</p>}
-                      {f.client_response && <p className="text-muted-foreground">Client: {f.client_response}</p>}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
         </div>
 
-        <Card className="self-start">
+        <div className="flex flex-col gap-4">
+          <Card className="hidden lg:block">
+            <CardHeader className="pb-2">
+              <CardTitle>Details</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <dl className="grid grid-cols-[7.5rem_1fr] gap-x-3 gap-y-2.5 text-sm">
+                {facts.map(([k, v]) => (
+                  <div key={k} className="contents">
+                    <dt className="text-muted-foreground">{k}</dt>
+                    <dd className="min-w-0 break-words">{v || "—"}</dd>
+                  </div>
+                ))}
+              </dl>
+              {t.remarks && <p className="mt-3 whitespace-pre-wrap rounded-lg bg-muted p-2.5 text-sm">{t.remarks}</p>}
+            </CardContent>
+          </Card>
+
+        <Card>
           <CardHeader>
             <CardTitle>Comments and history</CardTitle>
           </CardHeader>
@@ -488,6 +496,7 @@ export default async function TaskPage({
             </ol>
           </CardContent>
         </Card>
+        </div>
       </div>
     </div>
   );
