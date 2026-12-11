@@ -12,6 +12,8 @@ import {
   isTaskStatus,
   taskDbError,
   taskTitle,
+  EDITABLE_FIELDS,
+  type EditableField,
   type TaskStatus,
 } from "@/lib/tasks";
 
@@ -123,51 +125,58 @@ export async function createTask(_prev: CreateState, fd: FormData): Promise<Crea
   redirect(`/tasks/${data.id}?created=1`);
 }
 
-// ---------- Edit task details -------------------------------------------------
-
 export type SimpleState = { error?: string; ok?: string; n?: number };
 
-export async function saveTaskDetails(_prev: SimpleState, fd: FormData): Promise<SimpleState> {
+// ---------- Edit one detail in place ------------------------------------------
+
+
+/** Saves one field of a task (the click-to-edit details). The database records the change in the history. */
+export async function saveTaskField(_prev: SimpleState, fd: FormData): Promise<SimpleState> {
   const id = str(fd, "id");
+  const field = str(fd, "field") as EditableField;
+  const raw = String(fd.get("value") ?? "").trim();
+  const n = (_prev.n ?? 0) + 1;
+  if (!UUID.test(id) || !(EDITABLE_FIELDS as readonly string[]).includes(field)) return { error: "Please sign in again.", n };
   const session = await getSession();
-  if (!session || !UUID.test(id)) return { error: "Please sign in again." };
+  if (!session) return { error: "Please sign in again.", n };
 
-  const title = str(fd, "title", 200);
-  const due = str(fd, "due_date");
-  const priority = str(fd, "priority");
-  if (!title) return { error: "The title cannot be blank." };
-  if (due && !DATE.test(due)) return { error: "The due date is not a valid date." };
-
-  const changes: Record<string, unknown> = {
-    title,
-    due_date: due || null,
-    priority: isPriority(priority) ? priority : "normal",
-    remarks: str(fd, "remarks", 2000) || null,
-    acknowledgement_no: str(fd, "acknowledgement_no", 100) || null,
-  };
-  if (fd.has("completed_on")) {
-    const filed = str(fd, "completed_on");
-    if (!DATE.test(filed)) return { error: "Enter the date the task was filed." };
-    if (filed > todayIst()) return { error: "The filing date cannot be in the future." };
-    changes.completed_on = filed;
-  }
-  if (canAssign(session)) {
-    const assignee = str(fd, "assigned_to");
-    const reviewer = str(fd, "reviewer_id");
-    changes.assigned_to = UUID.test(assignee) ? assignee : null;
-    changes.reviewer_id = UUID.test(reviewer) ? reviewer : null;
-  }
-  if (fd.has("next_follow_up_on")) {
-    const next = str(fd, "next_follow_up_on");
-    changes.next_follow_up_on = DATE.test(next) ? next : null;
+  let value: string | null = raw || null;
+  switch (field) {
+    case "title":
+      if (!raw) return { error: "The title cannot be blank.", n };
+      value = raw.slice(0, 200);
+      break;
+    case "assigned_to":
+    case "reviewer_id":
+      if (!canAssign(session)) return { error: "Your role is not allowed to change who works on or reviews a task.", n };
+      if (raw && !UUID.test(raw)) return { error: "Choose a person from the list.", n };
+      break;
+    case "due_date":
+    case "next_follow_up_on":
+      if (raw && !DATE.test(raw)) return { error: "That is not a valid date.", n };
+      if (field === "next_follow_up_on" && !raw) return { error: "Enter the next follow-up date.", n };
+      break;
+    case "completed_on":
+      if (!DATE.test(raw)) return { error: "Enter the date the task was filed.", n };
+      if (raw > todayIst()) return { error: "The filing date cannot be in the future.", n };
+      break;
+    case "priority":
+      if (!isPriority(raw)) return { error: "Choose a priority.", n };
+      break;
+    case "acknowledgement_no":
+      value = raw.slice(0, 100) || null;
+      break;
+    case "remarks":
+      value = raw.slice(0, 2000) || null;
+      break;
   }
 
   const supabase = await createClient();
-  const { data, error } = await supabase.from("tasks").update(changes).eq("id", id).select("id");
-  if (error) return { error: taskDbError(error.message) };
-  if (!data?.length) return { error: "You are not allowed to change this task." };
+  const { data, error } = await supabase.from("tasks").update({ [field]: value }).eq("id", id).select("id");
+  if (error) return { error: taskDbError(error.message), n };
+  if (!data?.length) return { error: "You are not allowed to change this task.", n };
   revalidatePath(`/tasks/${id}`);
-  return { ok: "Saved." };
+  return { ok: "Saved.", n };
 }
 
 // ---------- Change status (Section 7) ------------------------------------------

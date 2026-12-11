@@ -5,14 +5,18 @@ import { createClient } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/format";
 import { todayIst } from "@/lib/compliance";
 import {
+  PRIORITIES,
+  PRIORITY_LABELS,
   TASK_STATUS_LABELS,
   addDays,
   dayCount,
   daysBetween,
   istDate,
+  isPriority,
   isTaskStatus,
   nextStatuses,
   stageAge,
+  type EditableField,
   type Priority,
   type TaskStatus,
 } from "@/lib/tasks";
@@ -23,7 +27,8 @@ import { userOptions } from "../query";
 import { DueDate, PriorityBadge, StageAge, StatusBadge, TaskProgress } from "../ui";
 import { Avatar, Person } from "@/components/ui/avatar";
 import { removeDocument, setTaskDeleted, toggleDocument } from "../actions";
-import { AddDocumentForm, CommentForm, DetailsForm, NextStepForm } from "./forms";
+import { AddDocumentForm, CommentForm, NextStepForm } from "./forms";
+import { InlineEdit, type InlineInput } from "./inline-edit";
 import { FollowUpPanel } from "./followup-panel";
 import { templatesForSending } from "@/lib/followups-db";
 import { emailConfigured, emailTestMode } from "@/lib/email";
@@ -77,6 +82,12 @@ const ACTION_LABELS: Record<string, string> = {
   comment: "commented",
   reassigned: "reassigned the task",
   due_date_change: "changed the due date",
+  reviewer_change: "changed the reviewer",
+  title_change: "renamed the task",
+  priority_change: "changed the priority",
+  remarks_change: "changed the remarks",
+  ack_change: "corrected the ARN",
+  filed_on_change: "corrected the filing date",
   deleted: "archived the task",
   restored: "unarchived the task",
 };
@@ -223,22 +234,96 @@ export default async function TaskPage({
     if (!v) return "—";
     if (action === "status_change" || action === "created") return isTaskStatus(v) ? TASK_STATUS_LABELS[v] : v;
     if (action === "reassigned") return name.get(v) ?? "someone";
-    if (action === "due_date_change") return formatDate(v);
+    if (action === "reviewer_change") return name.get(v) ?? "someone";
+    if (action === "due_date_change" || action === "filed_on_change") return formatDate(v);
+    if (action === "priority_change" && isPriority(v)) return PRIORITY_LABELS[v];
     return v;
   };
 
+  // Click-to-edit details: each change is saved at once and recorded in the history.
+  const dueLocked = !canAssign && t.source === "recurring";
+  const person = (uid: string | null, empty: string) => (uid ? <Person name={name.get(uid) ?? ""} /> : <span className="text-muted-foreground">{empty}</span>);
+  const edit = (ok: boolean, field: EditableField, label: string, input: InlineInput, shown: React.ReactNode) =>
+    canEdit && ok ? (
+      <InlineEdit taskId={t.id} field={field} label={label} input={input}>
+        {shown}
+      </InlineEdit>
+    ) : (
+      shown
+    );
+  const peopleOptions = (list: typeof active, empty: string) => [
+    { value: "", label: empty },
+    ...list.map((u) => ({ value: u.id, label: u.name })),
+  ];
+  const showAck = !!t.acknowledgement_no || t.status === "filed" || t.status === "ready_for_review";
   const facts: [string, React.ReactNode][] = [
     ["Client", t.client_id ? <Link key="c" href={`/clients/${t.client_id}`} className="text-primary hover:underline">{t.clients?.name}</Link> : "—"],
     ["Compliance", t.compliance_types?.name ?? "Other work"],
     ["Period", t.period_label ?? "—"],
-    ["Due date", <DueDate key="d" due={t.due_date} status={t.status} today={today} />],
-    ["Assigned to", t.assigned_to ? <Person key="as" name={name.get(t.assigned_to) ?? ""} /> : "Not assigned"],
-    ["Reviewer", t.reviewer_id ? <Person key="rv" name={name.get(t.reviewer_id) ?? ""} /> : "—"],
-    ["Source", t.source === "recurring" ? "Created automatically" : "Added by hand"],
-    ...(t.status === "waiting_on_client" ? [["Next follow-up", formatDate(t.next_follow_up_on)] as [string, React.ReactNode]] : []),
-    ...(t.completed_on ? [[t.status === "filed" ? "Filed on" : "Completed on", formatDate(t.completed_on)] as [string, React.ReactNode]] : []),
-    ...(t.acknowledgement_no ? [["ARN / Ack. no.", <span key="a" className="font-mono">{t.acknowledgement_no}</span>] as [string, React.ReactNode]] : []),
+    [
+      "Due date",
+      edit(!dueLocked, "due_date", "Due date", { kind: "date", value: t.due_date ?? "" }, <DueDate due={t.due_date} status={t.status} today={today} />),
+    ],
+    [
+      "Assigned to",
+      edit(canAssign, "assigned_to", "Assigned to", { kind: "select", value: t.assigned_to ?? "", options: peopleOptions(active, "Not assigned") }, person(t.assigned_to, "Not assigned")),
+    ],
+    [
+      "Reviewer",
+      edit(canAssign, "reviewer_id", "Reviewer", { kind: "select", value: t.reviewer_id ?? "", options: peopleOptions(reviewers, "None") }, person(t.reviewer_id, "None")),
+    ],
+    [
+      "Priority",
+      edit(
+        true,
+        "priority",
+        "Priority",
+        { kind: "select", value: t.priority, options: PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABELS[p] })) },
+        PRIORITY_LABELS[t.priority],
+      ),
+    ],
+    ...(t.status === "waiting_on_client"
+      ? [
+          [
+            "Next follow-up",
+            edit(true, "next_follow_up_on", "Next follow-up date", { kind: "date", value: t.next_follow_up_on ?? "", min: today, required: true }, formatDate(t.next_follow_up_on)),
+          ] as [string, React.ReactNode],
+        ]
+      : []),
+    ...(t.completed_on
+      ? [
+          [
+            t.status === "filed" ? "Filed on" : "Completed on",
+            edit(t.status === "filed" && canClose, "completed_on", "Filed on", { kind: "date", value: t.completed_on, max: today, required: true }, formatDate(t.completed_on)),
+          ] as [string, React.ReactNode],
+        ]
+      : []),
+    ...(showAck
+      ? [
+          [
+            "ARN / Ack. no.",
+            edit(
+              t.status !== "filed" || canClose,
+              "acknowledgement_no",
+              "ARN / acknowledgement no.",
+              { kind: "text", value: t.acknowledgement_no ?? "", mono: true, maxLength: 100, required: t.status === "filed" && !!t.compliance_types?.requires_ack, placeholder: "Paste from the filing acknowledgement" },
+              t.acknowledgement_no ? <span className="font-mono">{t.acknowledgement_no}</span> : <span className="text-muted-foreground">—</span>,
+            ),
+          ] as [string, React.ReactNode],
+        ]
+      : []),
     ...(t.status === "not_applicable" ? [["Reason", t.status_reason] as [string, React.ReactNode]] : []),
+    ["Source", t.source === "recurring" ? "Created automatically" : "Added by hand"],
+    [
+      "Remarks",
+      edit(
+        true,
+        "remarks",
+        "Remarks",
+        { kind: "textarea", value: t.remarks ?? "", placeholder: "Notes for the team" },
+        t.remarks ? <span className="whitespace-pre-wrap">{t.remarks}</span> : <span className="text-muted-foreground">Add remarks</span>,
+      ),
+    ],
   ];
 
   return (
@@ -251,7 +336,13 @@ export default async function TaskPage({
               ← Tasks
             </Link>
             <h1 className="mt-0.5 text-[1.5rem] font-semibold leading-tight tracking-tight text-slate-900 sm:text-[1.65rem]">
-              {t.title}
+              {canEdit ? (
+                <InlineEdit taskId={t.id} field="title" label="Title" input={{ kind: "text", value: t.title, required: true }} className="w-auto max-w-full items-center">
+                  {t.title}
+                </InlineEdit>
+              ) : (
+                t.title
+              )}
             </h1>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-500">
               <StatusBadge status={t.status} /> <PriorityBadge priority={t.priority} />
@@ -329,7 +420,6 @@ export default async function TaskPage({
                   </div>
                 ))}
               </dl>
-              {t.remarks && <p className="mt-3 whitespace-pre-wrap rounded-lg bg-muted p-2.5 text-sm">{t.remarks}</p>}
             </CardContent>
           </Card>
 
@@ -424,31 +514,6 @@ export default async function TaskPage({
                 </ul>
               )}
           </CollapsibleCard>
-          {canEdit && (
-            <CollapsibleCard title="Edit details" extra="title, people, due date, priority, remarks">
-                <DetailsForm
-                  id={t.id}
-                  canAssign={canAssign}
-                  canClose={canClose}
-                  dueLocked={!canAssign && t.source === "recurring"}
-                  today={today}
-                  values={{
-                    title: t.title,
-                    due_date: t.due_date ?? "",
-                    priority: t.priority,
-                    remarks: t.remarks ?? "",
-                    acknowledgement_no: t.acknowledgement_no ?? "",
-                    assigned_to: t.assigned_to ?? "",
-                    reviewer_id: t.reviewer_id ?? "",
-                    next_follow_up_on: t.status === "waiting_on_client" ? (t.next_follow_up_on ?? "") : null,
-                    completed_on: t.status === "filed" ? (t.completed_on ?? "") : null,
-                    needs_ack: !!t.compliance_types?.requires_ack,
-                  }}
-                  assignees={active.map((u) => ({ id: u.id, name: u.name }))}
-                  reviewers={reviewers.map((u) => ({ id: u.id, name: u.name }))}
-                />
-            </CollapsibleCard>
-          )}
 
         </div>
 
@@ -466,7 +531,6 @@ export default async function TaskPage({
                   </div>
                 ))}
               </dl>
-              {t.remarks && <p className="mt-3 whitespace-pre-wrap rounded-lg bg-muted p-2.5 text-sm">{t.remarks}</p>}
             </CardContent>
           </Card>
 
@@ -485,7 +549,9 @@ export default async function TaskPage({
                   </div>
                   {a.action === "comment" ? (
                     <p className="mt-1 whitespace-pre-wrap">{a.comment}</p>
-                  ) : a.action === "created" || a.action === "deleted" || a.action === "restored" ? null : (
+                  ) : a.action === "created" || a.action === "deleted" || a.action === "restored" ? null : a.action === "remarks_change" ? (
+                    <p className="mt-0.5 whitespace-pre-wrap">{a.new_value ? `“${a.new_value}”` : "Remarks cleared"}</p>
+                  ) : (
                     <p className="mt-0.5">
                       {show(a.action, a.old_value)} → <span className="font-medium">{show(a.action, a.new_value)}</span>
                       {a.comment && <span className="block text-xs text-muted-foreground">{a.comment}</span>}
