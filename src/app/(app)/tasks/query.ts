@@ -1,7 +1,16 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { todayIst } from "@/lib/compliance";
-import { CLOSED_STATUSES, OPEN_STATUSES, addDays, endOfWeek, isTaskStatus, type Priority, type TaskStatus } from "@/lib/tasks";
+import {
+  CLOSED_STATUSES,
+  OPEN_STATUSES,
+  STUCK_AFTER_DAYS,
+  addDays,
+  endOfWeek,
+  isTaskStatus,
+  type Priority,
+  type TaskStatus,
+} from "@/lib/tasks";
 import type { Session } from "@/lib/session";
 import { can } from "@/lib/session";
 
@@ -14,10 +23,13 @@ export type TaskFilters = {
   period: string;
   // overdue / week / soon: open tasks by due date. followup: waiting on client
   // with the next follow-up today or earlier. done: completed this month.
-  due: "" | "overdue" | "week" | "soon" | "followup" | "done";
+  // review: ready for review by me (or with no reviewer). stuck: open tasks
+  // sitting in one status longer than STUCK_AFTER_DAYS.
+  due: "" | "overdue" | "week" | "soon" | "followup" | "done" | "review" | "stuck";
   deleted: boolean; // partner only: deleted tasks, to restore them
   view: "list" | "board";
   page: number;
+  me: string; // signed-in user (not part of the address)
 };
 
 export type TaskRow = {
@@ -35,15 +47,16 @@ export type TaskRow = {
   compliance_type_id: string | null;
   source: "recurring" | "manual";
   next_follow_up_on: string | null;
+  status_changed_at: string | null;
   is_deleted: boolean;
   clients: { name: string; client_code: string | null } | null;
 };
 
 export const TASK_LIST_COLUMNS =
-  "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, assigned_to, reviewer_id, client_id, compliance_type_id, source, next_follow_up_on, is_deleted, clients(name, client_code)";
+  "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, assigned_to, reviewer_id, client_id, compliance_type_id, source, next_follow_up_on, status_changed_at, is_deleted, clients(name, client_code)";
 
 export const PAGE_SIZE = 100;
-export const DUE_FILTERS = ["overdue", "week", "soon", "followup", "done"] as const;
+export const DUE_FILTERS = ["overdue", "week", "soon", "followup", "done", "review", "stuck"] as const;
 export const BOARD_LIMIT = 500;
 
 type Params = Record<string, string | string[] | undefined>;
@@ -66,6 +79,7 @@ export function parseFilters(params: Params, session: Session): TaskFilters {
     deleted: one(params.deleted) === "1" && can(session, "tasks_archive"),
     view: one(params.view) === "board" ? "board" : "list",
     page: Math.max(1, Number.parseInt(one(params.page), 10) || 1),
+    me: session.user.id,
   };
 }
 
@@ -91,15 +105,27 @@ export function hasFilters(f: TaskFilters) {
   return !!(f.q || f.status !== "open" || f.staff || f.client || f.compliance || f.period || f.due || f.deleted);
 }
 
+/**
+ * Open tasks that have sat in one status for STUCK_AFTER_DAYS or more (by
+ * India date, the same rule as stageAge in src/lib/tasks.ts).
+ */
+export function stuckFilter(today: string) {
+  return Object.entries(STUCK_AFTER_DAYS)
+    .map(([status, n]) => `and(status.eq.${status},status_changed_at.lt.${new Date(`${addDays(today, 1 - n)}T00:00:00+05:30`).toISOString()})`)
+    .join(",");
+}
+
 /** Tasks matching the filters. Row Level Security limits staff to their own tasks. */
 export async function findTasks(f: TaskFilters, opts: { all?: boolean; limit?: number } = {}) {
   const supabase = await createClient();
   const today = todayIst();
   const build = () => {
     let q = supabase.from("tasks").select(TASK_LIST_COLUMNS, { count: "exact" }).eq("is_deleted", f.deleted);
-    // "followup" and "done" pick their own status, so the status box is ignored.
-    const ownStatus = f.due === "followup" || f.due === "done";
-    if (ownStatus) q = q.eq("status", f.due === "done" ? "filed" : "waiting_on_client");
+    // These pick their own status, so the status box is ignored.
+    const ownStatus = f.due === "followup" || f.due === "done" || f.due === "review" || f.due === "stuck";
+    if (f.due === "stuck") q = q.or(stuckFilter(today));
+    else if (f.due === "review") q = q.eq("status", "ready_for_review").or(`reviewer_id.eq.${f.me},reviewer_id.is.null`);
+    else if (ownStatus) q = q.eq("status", f.due === "done" ? "filed" : "waiting_on_client");
     else if (f.status === "open") q = q.in("status", OPEN_STATUSES);
     else if (f.status === "closed") q = q.in("status", CLOSED_STATUSES);
     else if (f.status !== "all") q = q.eq("status", f.status);
@@ -111,7 +137,7 @@ export async function findTasks(f: TaskFilters, opts: { all?: boolean; limit?: n
     if (f.period) q = q.ilike("period_label", f.period.replace(/[%_\\]/g, "\\$&"));
     if (f.due === "followup") q = q.lte("next_follow_up_on", today);
     else if (f.due === "done") q = q.gte("completed_on", `${today.slice(0, 8)}01`).lte("completed_on", today);
-    else if (f.due) {
+    else if (f.due && !ownStatus) {
       // Due filters only make sense for open work.
       q = q.in("status", OPEN_STATUSES);
       if (f.due === "overdue") q = q.lt("due_date", today);

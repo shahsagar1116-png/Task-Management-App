@@ -4,7 +4,7 @@ import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { listComplianceTypes } from "@/lib/compliance-db";
 import { fyStartYear, periodsForFy, todayIst } from "@/lib/compliance";
-import { CLOSED_STATUSES, OPEN_STATUSES, TASK_STATUSES, TASK_STATUS_LABELS, type TaskStatus } from "@/lib/tasks";
+import { CLOSED_STATUSES, OPEN_STATUSES, TASK_STATUSES, TASK_STATUS_LABELS, STUCK_AFTER_DAYS, stageAge, type TaskStatus } from "@/lib/tasks";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
@@ -22,7 +22,7 @@ import {
   type TaskRow,
 } from "./query";
 import { TaskTable, type TableRow } from "./task-table";
-import { DueDate, PriorityBadge } from "./ui";
+import { DueDate, PriorityBadge, StageAge } from "./ui";
 import { Avatar } from "@/components/ui/avatar";
 
 export const metadata = { title: "Tasks" };
@@ -75,6 +75,7 @@ export default async function TasksPage({
     assignee: t.assigned_to ? (userName.get(t.assigned_to) ?? "") : "Not assigned",
     ack: t.status === "filed" ? (t.acknowledgement_no ?? "") : "",
     deleted: t.is_deleted,
+    stage: stageAge(t.status, t.status_changed_at, today),
   }));
 
   const quick: { label: string; changes: Parameters<typeof taskListUrl>[1] }[] = [
@@ -83,6 +84,9 @@ export default async function TasksPage({
     { label: "Due this week", changes: { status: "open", due: "week" } },
     { label: "Waiting on client", changes: { status: "waiting_on_client", due: "" } },
     { label: "Ready for review", changes: { status: "ready_for_review", due: "" } },
+    ...(can(session, "tasks_close") ? [{ label: "For my review", changes: { status: "open" as const, due: "review" as const } }] : []),
+    { label: "Stuck", changes: { status: "open", due: "stuck" } },
+    ...(seesAll ? [{ label: "Not assigned", changes: { status: "open" as const, due: "" as const, staff: "none" } }] : []),
   ];
 
   return (
@@ -166,6 +170,8 @@ export default async function TasksPage({
                 <option value="soon">Due in next 3 days</option>
                 <option value="followup">Follow-up due today</option>
                 <option value="done">Completed this month</option>
+                <option value="review">For my review</option>
+                <option value="stuck">Stuck (no movement for days)</option>
               </Select>
             </div>
             {seesAll && (
@@ -247,6 +253,16 @@ export default async function TasksPage({
       </Card>
       </MobileCollapse>
 
+      {f.due === "stuck" && (
+        <Alert tone="info">
+          Open tasks with no status change for a while: Not started or In progress for {STUCK_AFTER_DAYS.in_progress}+ days,
+          Waiting on client for {STUCK_AFTER_DAYS.waiting_on_client}+ days, Ready for review for {STUCK_AFTER_DAYS.ready_for_review}+
+          days.
+        </Alert>
+      )}
+      {f.due === "review" && (
+        <Alert tone="info">Tasks ready for review where you are the reviewer (or no reviewer is set). Open one to approve or send it back.</Alert>
+      )}
       {params.removed === "1" && <Alert tone="success">Task archived. Tick “Show archived tasks” to bring it back.</Alert>}
       {error && <Alert tone="error">Could not load tasks: {error}</Alert>}
 
@@ -305,6 +321,7 @@ function Board({ rows, today, status }: { rows: TableRow[]; today: string; statu
                 </span>
                 <span className="text-xs text-muted-foreground">{r.client}</span>
                 {r.ack && <span className="font-mono text-xs text-muted-foreground">ARN {r.ack}</span>}
+                <StageAge stage={r.stage} status={r.status} />
                 <span className="mt-1 flex items-center justify-between text-xs">
                   <DueDate due={r.due} status={r.status} today={today} />
                   <span className="flex items-center gap-1.5 text-muted-foreground">

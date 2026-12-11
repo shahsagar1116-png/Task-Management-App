@@ -8,7 +8,7 @@ import { Alert } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
 import { TASK_STATUSES, TASK_STATUS_LABELS, type Priority, type TaskStatus } from "@/lib/tasks";
 import { bulkUpdate, type BulkState } from "./actions";
-import { DueDate, PriorityBadge, StatusBadge } from "./ui";
+import { DueDate, PriorityBadge, StageAge, StatusBadge } from "./ui";
 import { Avatar, Person } from "@/components/ui/avatar";
 
 export type TableRow = {
@@ -23,6 +23,7 @@ export type TableRow = {
   assignee: string;
   ack: string;
   deleted: boolean;
+  stage: { days: number; stuck: boolean } | null;
 };
 
 export function TaskTable({
@@ -178,6 +179,7 @@ export function TaskTable({
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <StatusBadge status={r.status} />
                 <DueDate due={r.due} status={r.status} today={today} />
+                <StageAge stage={r.stage} status={r.status} />
                 <span className="ml-auto flex items-center gap-1.5 text-muted-foreground">
                   {r.assignee !== "Not assigned" && <Avatar name={r.assignee} size="xs" />}
                   {r.assignee}
@@ -243,6 +245,9 @@ export function TaskTable({
                 <td className="px-3 py-2 whitespace-nowrap">{r.period}</td>
                 <td className="px-3 py-2.5">
                   <StatusBadge status={r.status} />
+                  <div className="mt-0.5 pl-1">
+                    <StageAge stage={r.stage} status={r.status} />
+                  </div>
                 </td>
                 <td className="px-3 py-2.5">
                   <DueDate due={r.due} status={r.status} today={today} />

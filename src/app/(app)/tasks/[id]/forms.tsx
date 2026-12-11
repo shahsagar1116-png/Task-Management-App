@@ -4,9 +4,10 @@ import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
-import { PRIORITIES, PRIORITY_LABELS, TASK_STATUS_LABELS, type TaskStatus } from "@/lib/tasks";
+import { PRIORITIES, PRIORITY_LABELS, type TaskStatus } from "@/lib/tasks";
 import { addComment, addDocument, changeStatus, saveTaskDetails, type SimpleState } from "../actions";
 import { textareaClass } from "../ui";
+import { cn } from "@/lib/utils";
 
 const field = "mt-1.5 font-normal leading-normal";
 
@@ -16,7 +17,43 @@ function Result({ state }: { state: SimpleState }) {
   return null;
 }
 
-export function StatusForm({
+type StepKind = "direct" | "review" | "sendback" | "file" | "waiting" | "na" | "note";
+type Step = { to: TaskStatus; label: string; confirm: string; kind: StepKind; tone: "default" | "outline" | "ghost" };
+
+/** The buttons for the moves this person can make now, most likely first. */
+function stepsFor(current: TaskStatus, options: TaskStatus[], canClose: boolean, isMine: boolean): Step[] {
+  const steps: Step[] = [];
+  for (const to of options) {
+    if (to === "in_progress") {
+      if (current === "not_started") steps.push({ to, label: "Start work", confirm: "Start work", kind: "direct", tone: "default" });
+      else if (current === "waiting_on_client")
+        steps.push({ to, label: "Data received, resume work", confirm: "Resume work", kind: "direct", tone: "default" });
+      else if (current === "ready_for_review")
+        steps.push({ to, label: "Send back for correction", confirm: "Send back", kind: "sendback", tone: "outline" });
+      else steps.push({ to, label: "Reopen task", confirm: "Reopen task", kind: "note", tone: "outline" });
+    } else if (to === "waiting_on_client") {
+      steps.push({ to, label: "Waiting on client", confirm: "Mark waiting on client", kind: "waiting", tone: "outline" });
+    } else if (to === "ready_for_review") {
+      const tone = canClose && isMine ? "outline" : "default";
+      steps.push({ to, label: "Send for review", confirm: "Send for review", kind: "review", tone });
+    } else if (to === "filed") {
+      const fromReview = current === "ready_for_review";
+      steps.push({
+        to,
+        label: fromReview ? "Approve and mark filed" : "Mark filed (no review)",
+        confirm: "Mark filed",
+        kind: "file",
+        tone: fromReview || isMine ? "default" : "outline",
+      });
+    } else if (to === "not_applicable") {
+      steps.push({ to, label: "Not applicable", confirm: "Mark not applicable", kind: "na", tone: "ghost" });
+    }
+  }
+  const rank = { default: 0, outline: 1, ghost: 2 };
+  return steps.sort((a, b) => rank[a.tone] - rank[b.tone]);
+}
+
+export function NextStepForm({
   id,
   current,
   options,
@@ -24,6 +61,11 @@ export function StatusForm({
   ack,
   today,
   canClose,
+  isMine,
+  hint,
+  reviewers,
+  defaultReviewer,
+  defaultFollowUp,
 }: {
   id: string;
   current: TaskStatus;
@@ -32,85 +74,125 @@ export function StatusForm({
   ack: string;
   today: string;
   canClose: boolean;
+  isMine: boolean;
+  hint: string;
+  reviewers: { id: string; name: string }[];
+  defaultReviewer: string;
+  defaultFollowUp: string;
 }) {
   const [state, action, pending] = useActionState<SimpleState, FormData>(changeStatus, {});
-  const [to, setTo] = useState<string>("");
-
-  if (!options.length)
-    return (
-      <p className="text-sm text-muted-foreground">
-        {current === "ready_for_review" && !canClose
-          ? "Waiting for the reviewer to check it and mark it filed."
-          : "No status change is available to you for this task."}
-      </p>
-    );
+  const [open, setOpen] = useState<Step | null>(null);
+  const steps = stepsFor(current, options, canClose, isMine);
 
   return (
-    <form action={action} className="flex flex-col gap-3">
-      <input type="hidden" name="id" value={id} />
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-slate-600">{hint}</p>
       <Result state={state} />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Label className="flex flex-col">
-          Move to
-          <Select name="status" required value={to} onChange={(e) => setTo(e.target.value)} className={field}>
-            <option value="" disabled>
-              Choose …
-            </option>
-            {options.map((s) => (
-              <option key={s} value={s}>
-                {current === "ready_for_review" && s === "in_progress"
-                  ? "In progress (send back for correction)"
-                  : (current === "filed" || current === "not_applicable") && s === "in_progress"
-                    ? "In progress (reopen)"
-                    : TASK_STATUS_LABELS[s]}
-              </option>
-            ))}
-          </Select>
-        </Label>
-        {to === "waiting_on_client" && (
-          <Label className="flex flex-col">
-            Next follow-up date *
-            <Input type="date" name="next_follow_up_on" required min={today} className={field} />
-          </Label>
-        )}
-        {to === "filed" && (
-          <>
-            <Label className="flex flex-col">
-              ARN / acknowledgement no. {needsAck ? "*" : "(if any)"}
-              <Input
-                name="acknowledgement_no"
-                required={needsAck}
-                defaultValue={ack}
-                maxLength={100}
-                placeholder="Paste from the filing acknowledgement"
-                className={`${field} font-mono`}
-              />
-            </Label>
-            <Label className="flex flex-col">
-              Filed on *
-              <Input type="date" name="completed_on" required defaultValue={today} max={today} className={field} />
-            </Label>
-          </>
-        )}
-        {to === "not_applicable" && (
-          <Label className="flex flex-col">
-            Reason *
-            <Input name="status_reason" required maxLength={500} placeholder="e.g. Client closed business" className={field} />
-          </Label>
-        )}
-      </div>
-      {to && (
-        <Label className="flex flex-col">
-          Comment (optional)
-          <textarea name="comment" maxLength={2000} className={`${textareaClass} ${field} min-h-[60px]`} />
-        </Label>
+      {steps.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {steps.map((st) =>
+            st.kind === "direct" ? (
+              <form key={st.to} action={action}>
+                <input type="hidden" name="id" value={id} />
+                <input type="hidden" name="status" value={st.to} />
+                <Button type="submit" variant={st.tone} disabled={pending}>
+                  {pending ? "Saving…" : st.label}
+                </Button>
+              </form>
+            ) : (
+              <Button
+                key={st.to}
+                type="button"
+                variant={open?.to === st.to ? "default" : st.tone}
+                aria-expanded={open?.to === st.to}
+                onClick={() => setOpen(open?.to === st.to ? null : st)}
+                className={cn(st.tone === "ghost" && open?.to !== st.to && "text-muted-foreground")}
+              >
+                {st.label}
+              </Button>
+            ),
+          )}
+        </div>
       )}
-      <div>
-        <Button type="submit" disabled={pending || !to}>
-          {pending ? "Saving…" : "Change status"}
-        </Button>
-      </div>
-    </form>
+
+      {open && (
+        <form
+          key={open.to}
+          action={action}
+          className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4"
+        >
+          <input type="hidden" name="id" value={id} />
+          <input type="hidden" name="status" value={open.to} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            {open.kind === "review" && (
+              <Label className="flex flex-col">
+                Reviewer *
+                <Select name="reviewer_id" required defaultValue={defaultReviewer} className={field}>
+                  <option value="" disabled>
+                    Choose who checks it
+                  </option>
+                  {reviewers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+                </Select>
+                <span className="mt-1 text-xs font-normal text-muted-foreground">They get a notice to check it.</span>
+              </Label>
+            )}
+            {open.kind === "waiting" && (
+              <Label className="flex flex-col">
+                Next follow-up date *
+                <Input type="date" name="next_follow_up_on" required min={today} defaultValue={defaultFollowUp} className={field} />
+              </Label>
+            )}
+            {open.kind === "file" && (
+              <>
+                <Label className="flex flex-col">
+                  ARN / acknowledgement no. {needsAck ? "*" : "(if any)"}
+                  <Input
+                    name="acknowledgement_no"
+                    required={needsAck}
+                    defaultValue={ack}
+                    maxLength={100}
+                    placeholder="Paste from the filing acknowledgement"
+                    className={`${field} font-mono`}
+                  />
+                </Label>
+                <Label className="flex flex-col">
+                  Filed on *
+                  <Input type="date" name="completed_on" required defaultValue={today} max={today} className={field} />
+                </Label>
+              </>
+            )}
+            {open.kind === "na" && (
+              <Label className="flex flex-col sm:col-span-2">
+                Reason *
+                <Input name="status_reason" required maxLength={500} placeholder="e.g. Client closed business" className={field} />
+              </Label>
+            )}
+          </div>
+          <Label className="flex flex-col">
+            {open.kind === "sendback" ? "What needs correcting? *" : open.kind === "review" ? "Note for the reviewer (optional)" : "Comment (optional)"}
+            <textarea
+              name="comment"
+              required={open.kind === "sendback"}
+              maxLength={2000}
+              placeholder={open.kind === "sendback" ? "e.g. ITC of Nov not matched with 2B, please recheck" : undefined}
+              className={`${textareaClass} ${field} min-h-[60px]`}
+            />
+          </Label>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={pending}>
+              {pending ? "Saving…" : open.confirm}
+            </Button>
+            <Button type="button" variant="ghost" onClick={() => setOpen(null)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }
 

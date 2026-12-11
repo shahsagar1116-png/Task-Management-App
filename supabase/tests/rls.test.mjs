@@ -163,7 +163,7 @@ r = await as(M, `update tasks set status='not_applicable' where id='${T4}'`); ch
 r = await as(M, `update tasks set status='not_applicable', status_reason='No sales this month' where id='${T4}' returning status`); check("manager marks not applicable", r.rows?.[0]?.status === "not_applicable", r);
 r = await as(S, `update tasks set status='in_progress' where id='${T4}'`); check("staff cannot reopen", !!r.error, r);
 r = await as(M, `update tasks set status='in_progress' where id='${T4}' returning status, status_reason`); check("manager reopens, reason cleared", r.rows?.[0]?.status === "in_progress" && r.rows[0].status_reason === null, r);
-r = await as(M, `update tasks set status='filed' where id='${T4}'`); check("cannot file before review", !!r.error, r);
+r = await as(M, `update tasks set status='filed' where id='${T4}'`); check("filing straight from In progress still needs the ARN", /acknowledgement/.test(r.error ?? ""), r);
 r = await as(S, `insert into tasks (title, assigned_to, due_date) values ('Notice reply','${S}','2026-12-15') returning id`); const T5 = r.rows?.[0]?.id;
 r = await as(S, `update tasks set due_date='2026-12-18' where id='${T5}' returning id`); check("staff moves due date of own manual task", r.rows?.length === 1, r);
 for (const st of ["in_progress", "ready_for_review"]) await as(S, `update tasks set status='${st}' where id='${T5}'`);
@@ -371,6 +371,22 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   await as(P, `select public.set_role_permission('staff','compliance_setup',false)`);
   r = await as(S, `select * from public.generate_recurring_tasks(true)`); check("staff cannot generate by default", !!r.error, r);
   check("ticks back to start", (await perms(S)).length === 0 && (await perms(M)).length === 9);
+}
+// Lifecycle (0014): stage time, reviewer safety net, partner/manager files own work
+{
+  const L = (await as(S, `insert into tasks (client_id, title, assigned_to) values ('${C}','Lifecycle task','${S}') returning id, status_changed_at`)).rows[0];
+  check("new task has a stage time", !!L.status_changed_at, L);
+  await db.exec(`set session_replication_role = replica; update tasks set status_changed_at = now() - interval '9 days' where id='${L.id}'; set session_replication_role = origin;`);
+  r = await as(S, `update tasks set remarks='x' where id='${L.id}' returning (now() - status_changed_at) > interval '8 days' old`); check("other edits keep the stage time", r.rows?.[0]?.old === true, r);
+  r = await as(S, `update tasks set status_changed_at = now() - interval '30 days' where id='${L.id}' returning (now() - status_changed_at) < interval '10 days' kept`); check("stage time cannot be faked", r.rows?.[0]?.kept === true, r);
+  r = await as(S, `update tasks set status='in_progress' where id='${L.id}' returning (now() - status_changed_at) < interval '1 minute' fresh`); check("status change resets stage time", r.rows?.[0]?.fresh === true, r);
+  r = await as(S, `update tasks set status='ready_for_review' where id='${L.id}' returning reviewer_id`); check("review with no reviewer goes to the partner", r.rows?.[0]?.reviewer_id === P, r);
+  r = await as(P, `select kind from notifications where task_id='${L.id}'`); check("partner told about the review", r.rows?.some((x) => x.kind === "review"), r);
+  const L2 = (await as(S, `insert into tasks (client_id, title, assigned_to) values ('${C}','Own filing','${S}') returning id`)).rows[0].id;
+  await as(S, `update tasks set status='in_progress' where id='${L2}'`);
+  r = await as(S, `update tasks set status='filed' where id='${L2}'`); check("staff cannot file from In progress", !!r.error, r);
+  r = await as(M, `update tasks set status='filed' where id='${L2}' returning status`); check("manager files own work from In progress", r.rows?.[0]?.status === "filed", r);
+  r = await as(M, `update tasks set status='filed' where id='${(await as(M, `insert into tasks (client_id, title) values ('${C}','Fresh') returning id`)).rows[0].id}'`); check("cannot file from Not started", !!r.error, r);
 }
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);

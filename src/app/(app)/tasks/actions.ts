@@ -196,6 +196,14 @@ export async function changeStatus(_prev: SimpleState, fd: FormData): Promise<Si
     };
 
   const changes: Record<string, unknown> = { status: to };
+  const comment = str(fd, "comment", 2000);
+  if (task.status === "ready_for_review" && to === "in_progress" && !comment)
+    return { error: "Write what needs correcting, so the person knows what to fix." };
+  if (to === "ready_for_review") {
+    const reviewer = str(fd, "reviewer_id");
+    if (reviewer && !UUID.test(reviewer)) return { error: "Choose a reviewer from the list." };
+    if (reviewer) changes.reviewer_id = reviewer;
+  }
   if (to === "waiting_on_client") {
     const next = str(fd, "next_follow_up_on");
     if (!DATE.test(next)) return { error: "Enter the next follow-up date." };
@@ -222,7 +230,6 @@ export async function changeStatus(_prev: SimpleState, fd: FormData): Promise<Si
   if (error) return { error: taskDbError(error.message) };
   if (!data?.length) return { error: "You are not allowed to change this task." };
 
-  const comment = str(fd, "comment", 2000);
   if (comment) await addCommentRow(id, session, comment);
 
   revalidatePath(`/tasks/${id}`);
