@@ -40,6 +40,20 @@ export const CLOSED_STATUSES: TaskStatus[] = ["filed", "not_applicable"];
 export const OPEN_STATUSES: TaskStatus[] = ["not_started", "waiting_on_client", "in_progress", "ready_for_review"];
 export const isClosed = (s: TaskStatus) => CLOSED_STATUSES.includes(s);
 
+/** Task fields that can be changed in place on the task page. */
+export const EDITABLE_FIELDS = [
+  "title",
+  "assigned_to",
+  "reviewer_id",
+  "due_date",
+  "priority",
+  "next_follow_up_on",
+  "acknowledgement_no",
+  "completed_on",
+  "remarks",
+] as const;
+export type EditableField = (typeof EDITABLE_FIELDS)[number];
+
 export const PRIORITIES = ["low", "normal", "high"] as const;
 export type Priority = (typeof PRIORITIES)[number];
 export const PRIORITY_LABELS: Record<Priority, string> = { low: "Low", normal: "Normal", high: "High" };

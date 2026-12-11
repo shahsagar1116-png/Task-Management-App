@@ -71,8 +71,8 @@ r = await as(S, `update tasks set assigned_to='${S2}' where id='${T1}'`); check(
 r = await as(S, `update tasks set status='in_progress' where id='${T2}' returning id`); check("staff cannot touch others' task", r.rows?.length === 0, r);
 r = await as(M, `update tasks set status='filed', due_date='2026-12-20' where id='${T1}' returning id`); check("manager files", r.rows?.length === 1, r);
 r = await as(S, `update tasks set completed_on='2026-01-01' where id='${T1}'`); check("staff cannot change filing date", /not allowed/.test(r.error ?? ""), r);
-r = await as(S, `select action, old_value, new_value, user_id from task_activity where task_id='${T1}' order by at, action`);
-check("activity logged & visible to assignee", r.rows?.length === 5, r);
+r = await as(S, `select action, old_value, new_value, user_id from task_activity where task_id='${T1}' and action <> 'reviewer_change' order by at, action`);
+check("activity logged & visible to assignee", r.rows?.length === 5, r); // plus the reviewer the database filled in on review
 r = await as(S, `select * from task_activity where task_id='${T2}'`); check("staff cannot see others' activity", r.rows?.length === 0, r);
 r = await as(S, `insert into task_activity (task_id, user_id, action, comment) values ('${T1}','${S}','comment','hi') returning id`); check("staff comments own task", r.rows?.length === 1, r);
 r = await as(S, `insert into task_activity (task_id, user_id, action, new_value) values ('${T1}','${S}','status_change','filed')`); check("staff cannot forge activity", !!r.error, r);
@@ -387,6 +387,22 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   r = await as(S, `update tasks set status='filed' where id='${L2}'`); check("staff cannot file from In progress", !!r.error, r);
   r = await as(M, `update tasks set status='filed' where id='${L2}' returning status`); check("manager files own work from In progress", r.rows?.[0]?.status === "filed", r);
   r = await as(M, `update tasks set status='filed' where id='${(await as(M, `insert into tasks (client_id, title) values ('${C}','Fresh') returning id`)).rows[0].id}'`); check("cannot file from Not started", !!r.error, r);
+}
+// Fuller history (0015): title, priority, remarks, reviewer, ARN and filing-date corrections
+{
+  const H = (await as(M, `insert into tasks (client_id, title, assigned_to) values ('${C}','History task','${S}') returning id`)).rows[0].id;
+  await as(M, `update tasks set title='History task 2', priority='high', remarks='Check ITC', reviewer_id='${P}' where id='${H}'`);
+  r = await as(M, `select action, old_value, new_value, user_id from task_activity where task_id='${H}' and action <> 'created' order by action`);
+  const acts = Object.fromEntries((r.rows ?? []).map((x) => [x.action, x]));
+  check("title change recorded", acts.title_change?.old_value === "History task" && acts.title_change?.new_value === "History task 2" && acts.title_change?.user_id === M, r);
+  check("priority change recorded", acts.priority_change?.new_value === "high", r);
+  check("remarks change recorded", acts.remarks_change?.old_value === null && acts.remarks_change?.new_value === "Check ITC", r);
+  check("reviewer change recorded", acts.reviewer_change?.new_value === P, r);
+  r = await as(M, `update tasks set remarks='x' where id='${H}' returning id`);
+  r = await as(M, `select count(*)::int n from task_activity where task_id='${H}' and action='title_change'`); check("unchanged fields not logged again", r.rows?.[0].n === 1, r);
+  r = await as(M, `select action, old_value, new_value from task_activity where task_id='${filedT}' and action in ('ack_change','filed_on_change') order by action`);
+  check("ARN and filing-date corrections recorded", r.rows?.length === 2 && r.rows[0].new_value === "AA2411260099999" && r.rows[1].new_value === "2026-11-18", r);
+  r = await as(M, `select count(*)::int n from task_activity where task_id='${filedT}' and action='ack_change' and old_value is null`); check("filing itself not logged as ARN correction", r.rows?.[0].n === 0, r);
 }
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);
