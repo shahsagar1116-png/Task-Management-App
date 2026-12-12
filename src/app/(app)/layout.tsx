@@ -10,6 +10,7 @@ import { Avatar } from "@/components/ui/avatar";
 import {
   IconBell,
   IconCalendar,
+  IconCalendarDays,
   IconClients,
   IconCompliance,
   IconDashboard,
@@ -54,6 +55,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       links: [
         { href: "/dashboard", label: "Dashboard", icon: <IconDashboard />, show: true },
         { href: "/tasks", label: isManager ? "Tasks" : "My tasks", icon: <IconTasks />, show: true },
+        { href: "/calendar", label: "Calendar", icon: <IconCalendarDays />, show: true },
         { href: "/clients", label: "Clients", icon: <IconClients />, show: true },
       ],
     },
