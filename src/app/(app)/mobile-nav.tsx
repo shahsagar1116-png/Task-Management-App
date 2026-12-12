@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Spinner } from "@/components/ui/submit-button";
 import {
   IconCalendar,
+  IconCalendarDays,
   IconClients,
   IconCompliance,
   IconGear,
@@ -21,6 +22,7 @@ type Item = { href: string; label: string };
 const ICONS: Record<string, React.ReactNode> = {
   "/dashboard": <IconDashboard width={22} height={22} />,
   "/tasks": <IconTasks width={22} height={22} />,
+  "/calendar": <IconCalendarDays width={22} height={22} />,
   "/clients": <IconClients width={22} height={22} />,
   "/compliances": <IconCompliance />,
   "/due-dates": <IconCalendar />,
