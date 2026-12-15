@@ -86,3 +86,79 @@ export function buildGrid(opts: {
     }));
   return { periods, rows };
 }
+
+/** How busy a person is compared with the rest of the team. */
+export type LoadLevel = "free" | "room" | "balanced" | "heavy";
+export const LOAD_LABELS: Record<LoadLevel, string> = {
+  free: "Free",
+  room: "Has room",
+  balanced: "Balanced",
+  heavy: "Overloaded",
+};
+
+export type CapacityTask = { assigned_to: string | null; status: TaskStatus; due_date: string | null };
+export type CapacityRow = {
+  user_id: string | null;
+  name: string;
+  role: string | null;
+  open: number;
+  byStatus: Record<"not_started" | "in_progress" | "waiting_on_client" | "ready_for_review", number>;
+  dueThisWeek: number;
+  overdue: number;
+  level: LoadLevel;
+};
+
+/**
+ * Team capacity: open tasks per person, split by status, with how many are
+ * due this week and overdue (same rules as the task list filters). Every
+ * active person is listed, including those with nothing on their plate, so the
+ * partner can see who is free. "Not assigned" is added only when such tasks exist.
+ * The load level compares a person's open tasks with the team average.
+ */
+export function buildCapacity(opts: {
+  users: { id: string; name: string; role: string; active: boolean }[];
+  tasks: CapacityTask[];
+  today: string;
+  /** Last day of "due this week" (endOfWeek(today)). */
+  weekEnd: string;
+}): { rows: CapacityRow[]; average: number } {
+  const { today, weekEnd } = opts;
+  const rows = new Map<string | null, CapacityRow>();
+  const blank = (user_id: string | null, name: string, role: string | null): CapacityRow => ({
+    user_id,
+    name,
+    role,
+    open: 0,
+    byStatus: { not_started: 0, in_progress: 0, waiting_on_client: 0, ready_for_review: 0 },
+    dueThisWeek: 0,
+    overdue: 0,
+    level: "free",
+  });
+  for (const u of opts.users) if (u.active) rows.set(u.id, blank(u.id, u.name, u.role));
+  const byId = new Map(opts.users.map((u) => [u.id, u]));
+  for (const t of opts.tasks) {
+    if (!OPEN.includes(t.status)) continue;
+    let r = rows.get(t.assigned_to);
+    if (!r) {
+      // Tasks still sitting with someone who is no longer active, or with nobody.
+      const u = t.assigned_to ? byId.get(t.assigned_to) : undefined;
+      r = blank(t.assigned_to, t.assigned_to ? (u?.name ?? "Unknown") : "Not assigned", u?.role ?? null);
+      rows.set(t.assigned_to, r);
+    }
+    r.open += 1;
+    r.byStatus[t.status as keyof CapacityRow["byStatus"]] += 1;
+    if (t.due_date && t.due_date < today) r.overdue += 1;
+    else if (t.due_date && t.due_date <= weekEnd) r.dueThisWeek += 1;
+  }
+  const people = [...rows.values()].filter((r) => r.user_id !== null);
+  const average = people.length ? people.reduce((s, r) => s + r.open, 0) / people.length : 0;
+  for (const r of rows.values()) {
+    r.level =
+      r.open === 0 ? "free" : r.open >= average * 1.5 && r.open - average >= 3 ? "heavy" : r.open <= average * 0.6 ? "room" : "balanced";
+  }
+  const list = [...rows.values()].sort((a, b) => {
+    if ((a.user_id === null) !== (b.user_id === null)) return a.user_id === null ? 1 : -1;
+    return b.open - a.open || b.overdue - a.overdue || a.name.localeCompare(b.name, "en", { sensitivity: "base" });
+  });
+  return { rows: list, average };
+}

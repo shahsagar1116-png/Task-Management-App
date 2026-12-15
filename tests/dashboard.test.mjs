@@ -25,3 +25,34 @@ test("grid: mapped clients plus clients with tasks, sorted, cells by period", ()
   assert.equal(g.rows[2].cells[1].overdue, false, "filed is never overdue");
   assert.equal(g.rows[2].cells[0], null);
 });
+
+test("capacity: every active person listed, split by status, levels against team average", async () => {
+  const { buildCapacity } = await import("../src/lib/dashboard.ts");
+  const users = [
+    { id: "u1", name: "Vidhi", role: "staff", active: true },
+    { id: "u2", name: "Amit", role: "staff", active: true },
+    { id: "u3", name: "Sagar", role: "partner", active: true },
+    { id: "u4", name: "Old", role: "staff", active: false },
+  ];
+  const t = (assigned_to, status, due_date) => ({ assigned_to, status, due_date });
+  const tasks = [
+    ...Array.from({ length: 8 }, (_, i) => t("u1", i < 3 ? "in_progress" : "not_started", "2026-12-30")),
+    t("u1", "waiting_on_client", "2026-12-10"), // overdue
+    t("u1", "ready_for_review", "2026-12-20"), // this week
+    t("u2", "in_progress", "2026-12-16"),
+    t("u2", "filed", "2026-12-01"), // closed: ignored
+    t("u4", "not_started", null), // inactive person still holding work
+    t(null, "not_started", null),
+  ];
+  const { rows, average } = buildCapacity({ users, tasks, today: "2026-12-15", weekEnd: "2026-12-20" });
+  assert.deepEqual(rows.map((r) => r.name), ["Vidhi", "Amit", "Old", "Sagar", "Not assigned"]);
+  const v = rows[0];
+  assert.equal(v.open, 10);
+  assert.deepEqual(v.byStatus, { not_started: 5, in_progress: 3, waiting_on_client: 1, ready_for_review: 1 });
+  assert.equal(v.overdue, 1);
+  assert.equal(v.dueThisWeek, 1);
+  assert.equal(average, 3); // (10 + 1 + 1 + 0) / 4 people
+  assert.equal(v.level, "heavy");
+  assert.equal(rows[1].level, "room");
+  assert.equal(rows[3].level, "free");
+});

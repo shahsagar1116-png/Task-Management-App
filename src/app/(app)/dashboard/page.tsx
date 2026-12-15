@@ -5,8 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { ROLE_LABELS } from "@/lib/roles";
 import { listComplianceTypes } from "@/lib/compliance-db";
 import { fyLabel, fyStartYear, periodsForFy, todayIst } from "@/lib/compliance";
-import { EMPTY_SUMMARY, GRID_LABELS, buildGrid, type DashboardSummary, type GridClient, type GridTask } from "@/lib/dashboard";
-import { TASK_STATUSES, TASK_STATUS_LABELS, TASK_STATUS_STYLES, stageAge, type TaskStatus } from "@/lib/tasks";
+import { EMPTY_SUMMARY, GRID_LABELS, LOAD_LABELS, buildCapacity, buildGrid, type CapacityTask, type DashboardSummary, type LoadLevel, type GridClient, type GridTask } from "@/lib/dashboard";
+import { OPEN_STATUSES, TASK_STATUSES, TASK_STATUS_LABELS, TASK_STATUS_STYLES, endOfWeek, stageAge, type TaskStatus } from "@/lib/tasks";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,6 +41,38 @@ const ATTENTION_COLUMNS = "id, title, status, status_changed_at, assigned_to, re
 type GridTaskRow = GridTask & { clients: { name: string; client_code: string | null } | null };
 type MappingRow = { client_id: string; clients: { name: string; client_code: string | null; active: boolean; is_deleted: boolean } | null };
 
+const LOAD_STYLES: Record<LoadLevel, string> = {
+  free: "bg-slate-100 text-slate-600 ring-slate-200",
+  room: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  balanced: "bg-sky-50 text-sky-700 ring-sky-200",
+  heavy: "bg-rose-50 text-rose-700 ring-rose-200",
+};
+const CAPACITY_COLUMNS: { key: "not_started" | "in_progress" | "waiting_on_client" | "ready_for_review"; label: string }[] = [
+  { key: "not_started", label: "Not started" },
+  { key: "in_progress", label: "In progress" },
+  { key: "waiting_on_client", label: "Waiting on client" },
+  { key: "ready_for_review", label: "Ready for review" },
+];
+
+/** Open tasks of the whole firm (assignee, status, due date) for the capacity card. */
+async function openTasksForCapacity(supabase: Awaited<ReturnType<typeof createClient>>) {
+  const out: CapacityTask[] = [];
+  for (let from = 0; from < 10_000; from += 1000) {
+    const { data, error } = await supabase
+      .from("tasks")
+      .select("assigned_to, status, due_date")
+      .eq("is_deleted", false)
+      .in("status", OPEN_STATUSES)
+      .order("id")
+      .range(from, from + 999)
+      .returns<CapacityTask[]>();
+    if (error) return { rows: out, error: error.message };
+    out.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
+  return { rows: out, error: null as string | null };
+}
+
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default async function DashboardPage({
@@ -54,7 +86,7 @@ export default async function DashboardPage({
   // The login check and everything that does not depend on the chosen
   // compliance, in parallel. Row Level Security limits what staff get back.
   const sessionP = requireSession();
-  const [session, params, summaryRes, users, { types }, followUpsRes, stuckRes, reviewRes] = await Promise.all([
+  const [session, params, summaryRes, users, { types }, followUpsRes, stuckRes, reviewRes, capacityRes] = await Promise.all([
     sessionP,
     searchParams,
     supabase.rpc("dashboard_summary", { p_today: today }),
@@ -91,6 +123,8 @@ export default async function DashboardPage({
         .limit(8)
         .returns<AttentionRow[]>(),
     ),
+    // Team capacity: only for those who see every task.
+    sessionP.then((s) => (can(s, "tasks_all") ? openTasksForCapacity(supabase) : null)),
   ]);
   const { user } = session;
   const isManager = can(session, "tasks_all");
@@ -174,6 +208,8 @@ export default async function DashboardPage({
     name: w.user_id ? (userName.get(w.user_id) ?? "Unknown") : "Not assigned",
     href: `/tasks?staff=${w.user_id ?? "none"}`,
   }));
+  const capacity = capacityRes ? buildCapacity({ users, tasks: capacityRes.rows, today, weekEnd: endOfWeek(today) }) : null;
+  const overloaded = capacity?.rows.filter((r) => r.level === "heavy").length ?? 0;
   const followUps = followUpsRes.data ?? [];
   const canReview = can(session, "tasks_close");
   const stuck = stuckRes.data ?? [];
@@ -436,6 +472,148 @@ export default async function DashboardPage({
           </CardContent>
         </Card>
       </div>
+
+      {/* Team capacity: who has how much work, and who has room for more */}
+      {capacity && (
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              Team capacity{" "}
+              <span
+                className={cn(
+                  "ml-1 rounded-full px-2 py-0.5 align-middle text-xs font-semibold ring-1 ring-inset",
+                  overloaded > 0 ? LOAD_STYLES.heavy : LOAD_STYLES.room,
+                )}
+              >
+                {overloaded > 0 ? `${overloaded} overloaded` : "All balanced"}
+              </span>
+            </CardTitle>
+            <CardDescription>
+              Open tasks given to each person, by stage. The team average is{" "}
+              <span className="font-semibold text-slate-700">{capacity.average.toFixed(1).replace(/\.0$/, "")}</span> open tasks per
+              person; &ldquo;Overloaded&rdquo; is half as much again, &ldquo;Has room&rdquo; is well below it. Click a number to
+              see those tasks.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {capacityRes?.error && <Alert tone="error">Could not load team capacity: {capacityRes.error}</Alert>}
+            {capacity.rows.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No active users yet.</p>
+            ) : (
+              <>
+                {/* Phones: one block per person */}
+                <ul className="flex flex-col divide-y sm:hidden">
+                  {capacity.rows.map((r) => {
+                    const href = `/tasks?staff=${r.user_id ?? "none"}`;
+                    return (
+                      <li key={r.user_id ?? "none"} className="py-3">
+                        <div className="flex items-center gap-2.5">
+                          <Avatar name={r.name} />
+                          <Link href={href} className="min-w-0 flex-1 truncate font-medium text-slate-800">
+                            {r.name}
+                          </Link>
+                          {r.user_id ? (
+                            <span className={cn("whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset", LOAD_STYLES[r.level])}>
+                              {LOAD_LABELS[r.level]}
+                            </span>
+                          ) : (
+                            <span className="whitespace-nowrap text-xs text-amber-700">Needs a person</span>
+                          )}
+                        </div>
+                        <p className="mt-1.5 pl-[2.875rem] text-xs text-slate-500">
+                          <Link href={href} className="font-semibold text-slate-900">
+                            {r.open} open
+                          </Link>
+                          {CAPACITY_COLUMNS.filter((c) => r.byStatus[c.key] > 0).map((c) => (
+                            <span key={c.key}> · {r.byStatus[c.key]} {c.label.toLowerCase()}</span>
+                          ))}
+                          {r.dueThisWeek > 0 && <span className="text-amber-600"> · {r.dueThisWeek} due this week</span>}
+                          {r.overdue > 0 && <span className="font-semibold text-rose-600"> · {r.overdue} overdue</span>}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="hidden overflow-x-auto sm:block">
+                  <table className="w-full min-w-[760px] border-collapse text-sm">
+                    <thead>
+                      <tr className="text-left text-xs text-slate-500">
+                        <th className="px-2 py-2 font-medium normal-case tracking-normal">Person</th>
+                        <th className="px-2 py-2 font-medium normal-case tracking-normal">Load</th>
+                        <th className="px-2 py-2 font-medium normal-case tracking-normal">Open tasks</th>
+                        {CAPACITY_COLUMNS.map((c) => (
+                          <th key={c.key} className="px-2 py-2 text-center font-medium normal-case tracking-normal">
+                            {c.label}
+                          </th>
+                        ))}
+                        <th className="px-2 py-2 text-center font-medium normal-case tracking-normal">Due this week</th>
+                        <th className="px-2 py-2 text-center font-medium normal-case tracking-normal">Overdue</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(() => {
+                        const max = Math.max(1, ...capacity.rows.map((r) => r.open));
+                        return capacity.rows.map((r) => {
+                          const href = `/tasks?staff=${r.user_id ?? "none"}`;
+                          const num = (n: number, to: string, tone?: string) =>
+                            n === 0 ? (
+                              <span className="text-slate-300">0</span>
+                            ) : (
+                              <Link href={to} className={cn("font-semibold tabular-nums hover:underline", tone ?? "text-slate-800")}>
+                                {n}
+                              </Link>
+                            );
+                          return (
+                            <tr key={r.user_id ?? "none"} className="border-t">
+                              <td className="px-2 py-2.5">
+                                <span className="flex items-center gap-2.5">
+                                  <Avatar name={r.name} />
+                                  <span className="min-w-0">
+                                    <span className="block truncate font-medium text-slate-800">{r.name}</span>
+                                    {r.role && (
+                                      <span className="block text-xs text-muted-foreground">
+                                        {ROLE_LABELS[r.role as keyof typeof ROLE_LABELS] ?? r.role}
+                                      </span>
+                                    )}
+                                  </span>
+                                </span>
+                              </td>
+                              <td className="px-2 py-2.5">
+                                {r.user_id ? (
+                                  <span className={cn("whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset", LOAD_STYLES[r.level])}>
+                                    {LOAD_LABELS[r.level]}
+                                  </span>
+                                ) : (
+                                  <span className="whitespace-nowrap text-xs text-amber-700">Needs a person</span>
+                                )}
+                              </td>
+                              <td className="px-2 py-2.5">
+                                <span className="flex items-center gap-2">
+                                  <span className="w-8 text-right">{num(r.open, href)}</span>
+                                  <span className="flex h-2 w-28 overflow-hidden rounded-full bg-slate-100">
+                                    <span className="h-full bg-indigo-400" style={{ width: `${(r.open / max) * 100}%` }} />
+                                  </span>
+                                </span>
+                              </td>
+                              {CAPACITY_COLUMNS.map((c) => (
+                                <td key={c.key} className="px-2 py-2.5 text-center">
+                                  {num(r.byStatus[c.key], `${href}&status=${c.key}`)}
+                                </td>
+                              ))}
+                              <td className="px-2 py-2.5 text-center">{num(r.dueThisWeek, `${href}&due=week`, "text-amber-600")}</td>
+                              <td className="px-2 py-2.5 text-center">{num(r.overdue, `${href}&due=overdue`, "text-rose-600")}</td>
+                            </tr>
+                          );
+                        });
+                      })()}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* D2 */}
       <Card>
