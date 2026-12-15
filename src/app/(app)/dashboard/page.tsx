@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { can, requireSession } from "@/lib/session";
-import { ROLE_ACCESS, accessFor } from "@/lib/role-access";
 import { createClient } from "@/lib/supabase/server";
 import { ROLE_LABELS } from "@/lib/roles";
 import { listComplianceTypes } from "@/lib/compliance-db";
@@ -721,22 +720,6 @@ export default async function DashboardPage({
         </CardContent>
       </Card>
 
-      <details className="rounded-2xl border border-slate-200/70 bg-card p-5 text-sm shadow-sm">
-        <summary className="cursor-pointer font-medium">
-          What you can do as {ROLE_LABELS[user.role].toLowerCase()}
-        </summary>
-        <ul className="mt-2 divide-y">
-          {ROLE_ACCESS.flatMap((g) => g.rows).map((row) => {
-            const v = accessFor(row, user.role, session.perms);
-            return (
-              <li key={row.action} className="flex justify-between gap-4 py-2">
-                <span>{row.action}</span>
-                <span className="font-medium">{v === true ? "Yes" : v === false ? "No" : v}</span>
-              </li>
-            );
-          })}
-        </ul>
-      </details>
     </div>
   );
 }
