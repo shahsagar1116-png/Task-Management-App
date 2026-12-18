@@ -9,7 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Alert } from "@/components/ui/alert";
-import { PAGE_SIZE, findClients, firmGroups, firmStaff, parseFilters, type ClientFilters } from "./query";
+import { PAGE_SIZE, findClients, firmStaff, parseFilters, type ClientFilters } from "./query";
 
 export const metadata = { title: "Clients" };
 
@@ -18,7 +18,6 @@ function filterUrl(path: string, f: ClientFilters, changes: Partial<ClientFilter
   const p = new URLSearchParams();
   if (merged.q) p.set("q", merged.q);
   if (merged.type) p.set("type", merged.type);
-  if (merged.group) p.set("group", merged.group);
   if (merged.staff) p.set("staff", merged.staff);
   if (merged.status !== "active") p.set("status", merged.status);
   if (merged.page > 1) p.set("page", String(merged.page));
@@ -33,7 +32,6 @@ export default async function ClientsPage({
 }) {
   // Start the lists that don't depend on the login while the login is checked.
   const staffP = firmStaff();
-  const groupsP = firmGroups();
   const [session, params] = await Promise.all([requireSession(), searchParams]);
   const canEdit = can(session, "clients_edit");
   const canExport = can(session, "clients_export");
@@ -41,14 +39,14 @@ export default async function ClientsPage({
   const f = parseFilters(params, session);
   const deletedNotice = params.deleted === "1";
 
-  const [{ clients, count, error }, staff, groups] = await Promise.all([findClients(f, { partner: canArchive }), staffP, groupsP]);
+  const [{ clients, count, error }, staff] = await Promise.all([findClients(f, { partner: canArchive }), staffP]);
   const staffName = new Map(staff.map((s) => [s.id, s.name]));
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
   const firstShown = count === 0 ? 0 : (f.page - 1) * PAGE_SIZE + 1;
   const lastShown = Math.min(count, f.page * PAGE_SIZE);
 
   const emptyText =
-    f.q || f.type || f.group || f.staff || f.status !== "active"
+    f.q || f.type || f.staff || f.status !== "active"
       ? "No clients match these filters."
       : canEdit
         ? "No clients yet. Add one, or import your client list from Excel."
@@ -94,17 +92,6 @@ export default async function ClientsPage({
                 {CLIENT_TYPES.map((t) => (
                   <option key={t} value={t}>
                     {CLIENT_TYPE_LABELS[t]}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="group">Group</Label>
-              <Select id="group" name="group" defaultValue={f.group}>
-                <option value="">All groups</option>
-                {groups.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
                   </option>
                 ))}
               </Select>
@@ -190,7 +177,6 @@ export default async function ClientsPage({
                 <th className="px-4 py-2 font-medium">PAN</th>
                 <th className="px-4 py-2 font-medium">GSTIN</th>
                 <th className="px-4 py-2 font-medium">Mobile</th>
-                <th className="px-4 py-2 font-medium">Group</th>
                 <th className="px-4 py-2 font-medium">Assigned staff</th>
               </tr>
             </thead>
@@ -217,13 +203,12 @@ export default async function ClientsPage({
                     ))}
                   </td>
                   <td className="px-4 py-2 whitespace-nowrap">{c.mobile}</td>
-                  <td className="px-4 py-2">{c.group_name}</td>
                   <td className="px-4 py-2 whitespace-nowrap">{c.default_staff_id ? <Person name={staffName.get(c.default_staff_id) ?? ""} /> : ""}</td>
                 </tr>
               ))}
               {clients.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
                     {emptyText}
                   </td>
                 </tr>

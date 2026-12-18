@@ -13,7 +13,6 @@ type Props = {
   id?: string;
   initial: ClientInput;
   staff: { id: string; name: string }[];
-  groups: string[];
   nextCode?: string;
 };
 
@@ -32,7 +31,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-export function ClientForm({ id, initial, staff, groups, nextCode }: Props) {
+export function ClientForm({ id, initial, staff, nextCode }: Props) {
   const [state, action, pending] = useActionState<FormState & { n?: number }, FormData>(
     async (prev, fd) => ({ ...(await saveClient(prev, fd)), n: (prev.n ?? 0) + 1 }),
     {},
@@ -107,14 +106,6 @@ export function ClientForm({ id, initial, staff, groups, nextCode }: Props) {
         </Field>
         <Field label="Email">
           <Input name="email" type="email" defaultValue={v.email} className={field} />
-        </Field>
-        <Field label="Group">
-          <Input name="group_name" defaultValue={v.group_name} list="client-groups" className={field} />
-          <datalist id="client-groups">
-            {groups.map((g) => (
-              <option key={g} value={g} />
-            ))}
-          </datalist>
         </Field>
         <Field label="Assigned staff">
           <Select name="staff" defaultValue={v.staff} className={field}>

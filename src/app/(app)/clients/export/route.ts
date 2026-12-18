@@ -34,7 +34,6 @@ export async function GET(request: NextRequest) {
       mobile: c.mobile ?? "",
       whatsapp_number: c.whatsapp_number ?? "",
       email: c.email ?? "",
-      group_name: c.group_name ?? "",
       staff: c.default_staff_id ? (staffName.get(c.default_staff_id) ?? "") : "",
       remarks: c.remarks ?? "",
       active: c.active ? "Yes" : "No",

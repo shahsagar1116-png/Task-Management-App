@@ -10,7 +10,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { NotAllowed } from "../../not-allowed";
-import { firmGroups, firmStaff } from "../../clients/query";
+import { firmStaff } from "../../clients/query";
 import { BulkForm, type BulkClient } from "./bulk-form";
 import { TypeSelect } from "./type-select";
 
@@ -25,13 +25,12 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
   const sp = await searchParams;
   const typeId = one(sp.type);
   const q = one(sp.q).trim().slice(0, 100);
-  const group = one(sp.group);
   const ctype = one(sp.ctype);
   const staffF = one(sp.staff);
   const show = one(sp.show) || "all"; // all | unmapped | mapped
 
   const supabase = await createClient();
-  const [{ types }, staff, groups] = await Promise.all([listComplianceTypes(supabase), firmStaff(), firmGroups()]);
+  const [{ types }, staff] = await Promise.all([listComplianceTypes(supabase), firmStaff()]);
   const mappable = types.filter((t) => t.frequency !== "one-time");
   const type = mappable.find((t) => t.id === typeId);
   const staffName = new Map(staff.map((s) => [s.id, s.name]));
@@ -41,11 +40,10 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
   if (type) {
     let query = supabase
       .from("clients")
-      .select("id, name, client_code, group_name, default_staff_id")
+      .select("id, name, client_code, default_staff_id")
       .eq("is_deleted", false)
       .eq("active", true);
     if ((CLIENT_TYPES as readonly string[]).includes(ctype)) query = query.eq("type", ctype);
-    if (group) query = query.eq("group_name", group);
     if (staffF === "none") query = query.is("default_staff_id", null);
     else if (/^[0-9a-f-]{36}$/i.test(staffF)) query = query.eq("default_staff_id", staffF);
     for (const w of q.toLowerCase().replace(/[%_*\\]/g, " ").split(/\s+/).filter(Boolean)) {
@@ -54,7 +52,7 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
     const { data } = await query
       .order("name")
       .limit(2001)
-      .returns<{ id: string; name: string; client_code: string | null; group_name: string | null; default_staff_id: string | null }[]>();
+      .returns<{ id: string; name: string; client_code: string | null; default_staff_id: string | null }[]>();
     truncated = (data?.length ?? 0) > 2000;
 
     const { data: maps } = await supabase
@@ -72,7 +70,6 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
         id: c.id,
         name: c.name,
         code: c.client_code,
-        group: c.group_name,
         defaultStaff: c.default_staff_id ? (staffName.get(c.default_staff_id) ?? "") : "",
         mapping: m
           ? {
@@ -136,17 +133,6 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
                 {CLIENT_TYPES.map((t) => (
                   <option key={t} value={t}>
                     {CLIENT_TYPE_LABELS[t]}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="group">Group</Label>
-              <Select id="group" name="group" defaultValue={group}>
-                <option value="">All groups</option>
-                {groups.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
                   </option>
                 ))}
               </Select>

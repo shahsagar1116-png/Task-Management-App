@@ -84,7 +84,6 @@ export default async function ClientPage({
             {c.client_code && <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-700">{c.client_code}</span>}
             {c.type && <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 font-medium text-indigo-700">{CLIENT_TYPE_LABELS[c.type]}</span>}
             {c.pan && <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-slate-600">PAN {c.pan}</span>}
-            {c.group_name && <span className="rounded-full bg-sky-50 px-2.5 py-0.5 font-medium text-sky-700">{c.group_name}</span>}
           </div>
           </div>
         </div>
@@ -171,7 +170,6 @@ function Profile({ c, staffName }: { c: Client; staffName: Map<string, string> }
     ["Mobile", c.mobile],
     ["WhatsApp number", c.whatsapp_number],
     ["Email", c.email],
-    ["Group", c.group_name],
     ["Assigned staff", c.default_staff_id ? staffName.get(c.default_staff_id) : ""],
     ["Remarks", <span key="r" className="whitespace-pre-wrap">{c.remarks}</span>],
     ["Status", c.active ? "Active" : "Inactive"],
