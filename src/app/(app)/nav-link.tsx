@@ -3,6 +3,7 @@
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { Spinner } from "@/components/ui/submit-button";
+import { useSidebar } from "./sidebar";
 
 /** Menu link: highlighted for the page you are on, with a small spinner while it opens. */
 export function NavLink({
@@ -17,6 +18,8 @@ export function NavLink({
   dark?: boolean;
 }) {
   const path = usePathname();
+  // Only the dark desktop side menu can be made narrow; then just the icon shows.
+  const narrow = useSidebar().collapsed && dark;
   const active = path === href || path.startsWith(href + "/");
   const cls = dark
     ? active
@@ -36,17 +39,24 @@ export function NavLink({
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      className={"group relative flex shrink-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-all " + cls}
+      aria-label={narrow ? label : undefined}
+      title={narrow ? label : undefined}
+      className={
+        "group relative flex shrink-0 items-center rounded-xl py-2.5 text-sm transition-all " +
+        (narrow ? "justify-center px-0 " : "gap-3 px-3 ") +
+        cls
+      }
     >
       {dark && active && <span aria-hidden className="absolute -left-3 top-2 bottom-2 w-1 rounded-r-full bg-indigo-400" />}
       {icon && <span className={iconCls}>{icon}</span>}
-      <span className="whitespace-nowrap">{label}</span>
-      <Pending />
+      {!narrow && <span className="whitespace-nowrap">{label}</span>}
+      <Pending narrow={narrow} />
     </Link>
   );
 }
 
-function Pending() {
+function Pending({ narrow }: { narrow: boolean }) {
   const { pending } = useLinkStatus();
-  return pending ? <Spinner className="ml-auto h-3 w-3" /> : null;
+  if (!pending) return null;
+  return <Spinner className={narrow ? "absolute right-1 top-1 h-3 w-3" : "ml-auto h-3 w-3"} />;
 }
