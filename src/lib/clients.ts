@@ -32,6 +32,7 @@ export type Client = {
   group_name: string | null;
   default_staff_id: string | null;
   remarks: string | null;
+  tags: string[];
   active: boolean;
   is_deleted: boolean;
   created_at: string;
@@ -40,7 +41,7 @@ export type Client = {
 
 /** The columns the app reads for a client. */
 export const CLIENT_COLUMNS =
-  "id, name, client_code, type, pan, gstins, gstin_info, tan, cin_llpin, contact_person, mobile, whatsapp_number, email, group_name, default_staff_id, remarks, active, is_deleted, created_at, updated_at";
+  "id, name, client_code, type, pan, gstins, gstin_info, tan, cin_llpin, contact_person, mobile, whatsapp_number, email, group_name, default_staff_id, remarks, tags, active, is_deleted, created_at, updated_at";
 
 /** What the form or an Excel row gives us: every field as text. */
 export type ClientInput = {
@@ -63,6 +64,8 @@ export type ClientInput = {
   email?: string;
   staff?: string; // a user id (form) or a staff name / email (Excel)
   remarks?: string;
+  /** Tags, separated by commas (Excel) or new lines (form). */
+  tags?: string;
   active?: string;
 };
 
@@ -82,6 +85,7 @@ export type ClientRecord = {
   email: string | null;
   default_staff_id: string | null;
   remarks: string | null;
+  tags: string[];
   active: boolean;
 };
 
@@ -113,6 +117,7 @@ export const EXCEL_COLUMNS: { key: keyof ClientInput; header: string; width: num
   { key: "email", header: "Email", width: 28, note: "" },
   { key: "staff", header: "Assigned staff", width: 20, note: "Name or email of a user in the app." },
   { key: "remarks", header: "Remarks", width: 30, note: "" },
+  { key: "tags", header: "Tags", width: 26, note: "Optional. Short labels to filter clients, e.g. ITR only, Family returns. For more than one, separate with commas." },
   { key: "active", header: "Active", width: 8, note: "Yes or No. Left blank means Yes." },
 ];
 
@@ -161,6 +166,12 @@ const HEADER_ALIASES: Record<string, keyof ClientInput> = {
   defaultstaff: "staff",
   remark: "remarks",
   notes: "remarks",
+  tag: "tags",
+  labels: "tags",
+  label: "tags",
+  group: "tags",
+  groupname: "tags",
+  clientgroup: "tags",
 };
 
 function headerKey(text: string): string {
@@ -357,6 +368,9 @@ export function checkClient(input: ClientInput, staffList: StaffRef[]): CheckRes
     else errors.push(`Assigned staff "${staffText}" is not a user in the app.`);
   }
 
+  const { tags, errors: tagErrors } = parseTags(input.tags);
+  errors.push(...tagErrors);
+
   const activeText = clean(input.active).toLowerCase();
   let active = true;
   if (["no", "n", "false", "0", "inactive"].includes(activeText)) active = false;
@@ -379,11 +393,47 @@ export function checkClient(input: ClientInput, staffList: StaffRef[]): CheckRes
       email,
       default_staff_id,
       remarks: (input.remarks ?? "").trim() || null,
+      tags,
       active,
     },
     errors,
     warnings,
   };
+}
+
+// ---------- Tags -------------------------------------------------------------
+// Short labels such as "ITR only" or "Family returns". The database tidies
+// them the same way (clients_clean_tags in 0017_client_tags.sql).
+
+export const TAG_MAX_LENGTH = 30;
+export const TAG_MAX_COUNT = 10;
+
+/** One tag tidied: no commas, braces or quotes, single spaces. "" if nothing is left. */
+export function cleanTag(text: string): string {
+  return text.replace(/[,;{}"\\]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** Tags from text separated by commas, semicolons or new lines, without repeats (ignoring capitals). */
+export function parseTags(text: string | undefined): { tags: string[]; errors: string[] } {
+  const tags: string[] = [];
+  const errors: string[] = [];
+  for (const raw of (text ?? "").split(/[,;\n]+/)) {
+    const t = cleanTag(raw);
+    if (!t) continue;
+    if (t.length > TAG_MAX_LENGTH) errors.push(`Tag "${t}" is longer than ${TAG_MAX_LENGTH} characters.`);
+    else if (!tags.some((x) => x.toLowerCase() === t.toLowerCase())) tags.push(t);
+  }
+  if (tags.length > TAG_MAX_COUNT) errors.push(`A client can have at most ${TAG_MAX_COUNT} tags.`);
+  return { tags, errors };
+}
+
+/**
+ * Uses the spelling of a tag the firm already has when only the capitals
+ * differ, so "itr only" joins "ITR only" instead of making a second tag.
+ */
+export function matchTagSpelling(tags: string[], existing: string[]): string[] {
+  const known = new Map(existing.map((t) => [t.toLowerCase(), t]));
+  return tags.map((t) => known.get(t.toLowerCase()) ?? t);
 }
 
 export type CodeFormat = { prefix: string; digits: number };
@@ -414,6 +464,7 @@ export function clientDbError(message: string): string {
   if (/clients_firm_code_uniq|duplicate key/.test(message)) return "Another client already has this client code.";
   if (/clients_pan_format/.test(message)) return "PAN is not valid.";
   if (/clients_gstin_format/.test(message)) return "A GSTIN is not valid.";
+  if (/at most 10 tags/.test(message)) return `A client can have at most ${TAG_MAX_COUNT} tags.`;
   if (/row-level security/.test(message)) return "You are not allowed to change clients.";
   return message;
 }

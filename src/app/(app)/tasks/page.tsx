@@ -23,6 +23,7 @@ import {
   type TaskRow,
 } from "./query";
 import { TaskTable, type TableRow } from "./task-table";
+import { firmTags } from "../clients/query";
 import { DueDate, PriorityBadge, StageAge } from "./ui";
 import { Avatar } from "@/components/ui/avatar";
 
@@ -38,17 +39,19 @@ export default async function TasksPage({
   const supabase = await createClient();
   const usersP = userOptions();
   const clientsP = clientOptions();
+  const tagsP = firmTags();
   const typesP = listComplianceTypes(supabase);
   const [session, params] = await Promise.all([sessionP, searchParams]);
   const seesAll = can(session, "tasks_all");
   const f = parseFilters(params, session);
   const today = todayIst();
 
-  const [{ tasks, count, error }, users, clients, { types }] = await Promise.all([
+  const [{ tasks, count, error }, users, clients, { types }, tags] = await Promise.all([
     findTasks(f, f.view === "board" ? { limit: BOARD_LIMIT } : {}),
     usersP,
     clientsP,
     typesP,
+    tagsP,
   ]);
   const userName = new Map(users.map((u) => [u.id, u.name]));
   // Period choices: last, this and next financial year, in the same format as tasks.
@@ -198,6 +201,18 @@ export default async function TasksPage({
                   <option key={c.id} value={c.id}>
                     {c.name}
                     {c.client_code ? ` (${c.client_code})` : ""}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="tag">Client tag</Label>
+              <Select id="tag" name="tag" defaultValue={f.tag}>
+                <option value="">Any tag</option>
+                {f.tag && !tags.some((t) => t.tag === f.tag) && <option value={f.tag}>{f.tag}</option>}
+                {tags.map((t) => (
+                  <option key={t.tag} value={t.tag}>
+                    {t.tag}
                   </option>
                 ))}
               </Select>

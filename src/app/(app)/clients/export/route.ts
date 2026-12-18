@@ -36,6 +36,7 @@ export async function GET(request: NextRequest) {
       email: c.email ?? "",
       staff: c.default_staff_id ? (staffName.get(c.default_staff_id) ?? "") : "",
       remarks: c.remarks ?? "",
+      tags: (c.tags ?? []).join(", "),
       active: c.active ? "Yes" : "No",
     })),
     { template: false },

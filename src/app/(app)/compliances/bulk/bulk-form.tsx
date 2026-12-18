@@ -5,11 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Label, Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { bulkMap, type BulkFormState } from "../actions";
+import { Tags } from "@/components/ui/tag";
 
 export type BulkClient = {
   id: string;
   name: string;
   code: string | null;
+  tags: string[];
   defaultStaff: string;
   mapping: { active: boolean; staff: string; start: string; end: string } | null;
 };
@@ -108,7 +110,10 @@ export function BulkForm({
                   />
                 </td>
                 <td className="px-3 py-2 whitespace-nowrap">{c.code}</td>
-                <td className="px-3 py-2">{c.name}</td>
+                <td className="px-3 py-2">
+                  {c.name}
+                  <Tags tags={c.tags} className="mt-1" />
+                </td>
                 <td className="px-3 py-2">{c.defaultStaff}</td>
                 <td className="px-3 py-2 text-muted-foreground">
                   {c.mapping

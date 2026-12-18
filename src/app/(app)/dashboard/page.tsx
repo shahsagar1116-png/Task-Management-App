@@ -17,9 +17,12 @@ import { Alert } from "@/components/ui/alert";
 import { stuckFilter, userOptions } from "../tasks/query";
 import { StageAge, StatusBadge } from "../tasks/ui";
 import { Avatar } from "@/components/ui/avatar";
+import { firmTags } from "../clients/query";
+import { cleanTag } from "@/lib/clients";
 import { IconAlert, IconArrowRight, IconCheckCircle, IconClock, IconEye, IconHourglass } from "@/components/ui/icons";
 
 export const metadata = { title: "Dashboard" };
+
 
 
 type FollowUpRow = {
@@ -39,7 +42,7 @@ type AttentionRow = {
   clients: { name: string } | null;
 };
 const ATTENTION_COLUMNS = "id, title, status, status_changed_at, assigned_to, reviewer_id, clients(name)";
-type GridClientCols = { name: string; client_code: string | null; gstins: string[]; gstin_info: GstinInfo };
+type GridClientCols = { name: string; client_code: string | null; gstins: string[]; gstin_info: GstinInfo; tags: string[] };
 type GridTaskRow = GridTask & { gstin: string | null; clients: GridClientCols | null };
 type MappingRow = { client_id: string; gstins: string[]; clients: (GridClientCols & { active: boolean; is_deleted: boolean }) | null };
 
@@ -100,7 +103,7 @@ export default async function DashboardPage({
   // The login check and everything that does not depend on the chosen
   // compliance, in parallel. Row Level Security limits what staff get back.
   const sessionP = requireSession();
-  const [session, params, summaryRes, users, { types }, followUpsRes, stuckRes, reviewRes, capacityRes] = await Promise.all([
+  const [session, params, summaryRes, users, { types }, followUpsRes, stuckRes, reviewRes, capacityRes, tags] = await Promise.all([
     sessionP,
     searchParams,
     supabase.rpc("dashboard_summary", { p_today: today }),
@@ -139,6 +142,7 @@ export default async function DashboardPage({
     ),
     // Team capacity: only for those who see every task.
     sessionP.then((s) => (can(s, "tasks_all") ? openTasksForCapacity(supabase) : null)),
+    firmTags(),
   ]);
   const { user } = session;
   const isManager = can(session, "tasks_all");
@@ -153,6 +157,9 @@ export default async function DashboardPage({
   const fyChoices = [thisFy - 1, thisFy, thisFy + 1];
   const fyParam = Number.parseInt(one(params.fy), 10);
   const fy = fyChoices.includes(fyParam) ? fyParam : thisFy;
+  // Grid for the clients with one tag only (e.g. "Family returns").
+  const gridTag = cleanTag(one(params.tag));
+  const tagged = (c: { tags?: string[] } | null) => !gridTag || !!c?.tags?.includes(gridTag);
 
   let grid: ReturnType<typeof buildGrid> | null = null;
   let gridError: string | null = null;
@@ -163,7 +170,7 @@ export default async function DashboardPage({
       for (let from = 0; from < 10_000; from += 1000) {
         const { data, error } = await supabase
           .from("tasks")
-          .select("id, client_id, period_label, status, due_date, gstin, clients(name, client_code, gstins, gstin_info)")
+          .select("id, client_id, period_label, status, due_date, gstin, clients(name, client_code, gstins, gstin_info, tags)")
           .eq("is_deleted", false)
           .eq("compliance_type_id", ct.id)
           .in("period_label", periods)
@@ -181,7 +188,7 @@ export default async function DashboardPage({
       if (!isManager) return { rows: [] as MappingRow[], error: null };
       const { data, error } = await supabase
         .from("client_compliances")
-        .select("client_id, gstins, clients(name, client_code, active, is_deleted, gstins, gstin_info)")
+        .select("client_id, gstins, clients(name, client_code, active, is_deleted, gstins, gstin_info, tags)")
         .eq("compliance_type_id", ct.id)
         .eq("is_deleted", false)
         .eq("active", true)
@@ -192,7 +199,7 @@ export default async function DashboardPage({
     const [tasksRes, mapRes] = await Promise.all([fetchTasks(), fetchMappings()]);
     gridError = tasksRes.error ?? mapRes.error;
     const clients: GridClient[] = mapRes.rows
-      .filter((m) => m.clients && m.clients.active && !m.clients.is_deleted)
+      .filter((m) => m.clients && m.clients.active && !m.clients.is_deleted && tagged(m.clients))
       .flatMap((m) =>
         m.clients!.gstins.length > 1 && m.gstins.length
           ? m.gstins.map((g) => gridClient(m.client_id, m.clients, g))
@@ -201,7 +208,7 @@ export default async function DashboardPage({
     grid = buildGrid({
       periods,
       clients,
-      tasks: tasksRes.rows.map((t) => ({ ...t, client: gridClient(t.client_id, t.clients, t.gstin) })),
+      tasks: tasksRes.rows.filter((t) => tagged(t.clients)).map((t) => ({ ...t, client: gridClient(t.client_id, t.clients, t.gstin) })),
       today,
     });
   }
@@ -665,6 +672,19 @@ export default async function DashboardPage({
                     ))}
                   </Select>
                 </div>
+                {tags.length > 0 && (
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="grid-tag">Client tag</Label>
+                    <Select id="grid-tag" name="tag" defaultValue={gridTag}>
+                      <option value="">All clients</option>
+                      {tags.map((t) => (
+                        <option key={t.tag} value={t.tag}>
+                          {t.tag}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                )}
                 <Button type="submit" variant="outline">
                   Show
                 </Button>
@@ -672,7 +692,9 @@ export default async function DashboardPage({
               {gridError && <Alert tone="error">Could not load the grid: {gridError}</Alert>}
               {grid && grid.rows.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  {isManager
+                  {gridTag
+                    ? `No clients tagged “${gridTag}” have ${ct.name} for ${fyLabel(fy)}.`
+                    : isManager
                     ? `No clients are mapped to ${ct.name} and there are no tasks for ${fyLabel(fy)}.`
                     : `You have no ${ct.name} tasks for ${fyLabel(fy)}.`}
                 </p>

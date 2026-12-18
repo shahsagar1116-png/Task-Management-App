@@ -5,24 +5,21 @@ import { CLIENT_COLUMNS, type Client } from "@/lib/clients";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NotAllowed } from "../../../not-allowed";
 import { ClientForm } from "../../client-form";
-import { firmStaff } from "../../query";
+import { firmStaff, firmTags } from "../../query";
 
 export const metadata = { title: "Edit client" };
 
 export default async function EditClientPage({ params }: { params: Promise<{ id: string }> }) {
-  const session = await requireSession();
+  const listsP = Promise.all([firmStaff(), firmTags()]);
+  const [session, { id }] = await Promise.all([requireSession(), params]);
   if (!can(session, "clients_edit")) return <NotAllowed who="someone allowed to add and edit clients" />;
-  const { id } = await params;
 
   const supabase = await createClient();
-  const { data: c } = await supabase
-    .from("clients")
-    .select(CLIENT_COLUMNS)
-    .eq("id", id)
-    .eq("is_deleted", false)
-    .maybeSingle<Client>();
+  const [{ data: c }, [staff, tags]] = await Promise.all([
+    supabase.from("clients").select(CLIENT_COLUMNS).eq("id", id).eq("is_deleted", false).maybeSingle<Client>(),
+    listsP,
+  ]);
   if (!c) notFound();
-  const staff = await firmStaff();
 
   return (
     <Card>
@@ -33,6 +30,7 @@ export default async function EditClientPage({ params }: { params: Promise<{ id:
         <ClientForm
           id={c.id}
           staff={staff.filter((s) => s.active || s.id === c.default_staff_id)}
+          firmTags={tags.map((t) => t.tag)}
           initial={{
             client_code: c.client_code ?? "",
             name: c.name,
@@ -48,6 +46,7 @@ export default async function EditClientPage({ params }: { params: Promise<{ id:
             email: c.email ?? "",
             staff: c.default_staff_id ?? "",
             remarks: c.remarks ?? "",
+            tags: (c.tags ?? []).join("\n"),
             active: c.active ? "yes" : "no",
           }}
         />
