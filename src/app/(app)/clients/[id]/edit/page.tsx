@@ -5,7 +5,7 @@ import { CLIENT_COLUMNS, type Client } from "@/lib/clients";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NotAllowed } from "../../../not-allowed";
 import { ClientForm } from "../../client-form";
-import { firmGroups, firmStaff } from "../../query";
+import { firmStaff } from "../../query";
 
 export const metadata = { title: "Edit client" };
 
@@ -22,7 +22,7 @@ export default async function EditClientPage({ params }: { params: Promise<{ id:
     .eq("is_deleted", false)
     .maybeSingle<Client>();
   if (!c) notFound();
-  const [staff, groups] = await Promise.all([firmStaff(), firmGroups()]);
+  const staff = await firmStaff();
 
   return (
     <Card>
@@ -33,7 +33,6 @@ export default async function EditClientPage({ params }: { params: Promise<{ id:
         <ClientForm
           id={c.id}
           staff={staff.filter((s) => s.active || s.id === c.default_staff_id)}
-          groups={groups}
           initial={{
             client_code: c.client_code ?? "",
             name: c.name,
@@ -47,7 +46,6 @@ export default async function EditClientPage({ params }: { params: Promise<{ id:
             mobile: c.mobile ?? "",
             whatsapp_number: c.whatsapp_number ?? "",
             email: c.email ?? "",
-            group_name: c.group_name ?? "",
             staff: c.default_staff_id ?? "",
             remarks: c.remarks ?? "",
             active: c.active ? "yes" : "no",

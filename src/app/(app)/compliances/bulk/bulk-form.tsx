@@ -10,7 +10,6 @@ export type BulkClient = {
   id: string;
   name: string;
   code: string | null;
-  group: string | null;
   defaultStaff: string;
   mapping: { active: boolean; staff: string; start: string; end: string } | null;
 };
@@ -91,7 +90,6 @@ export function BulkForm({
               </th>
               <th className="px-3 py-2 font-medium">Code</th>
               <th className="px-3 py-2 font-medium">Client</th>
-              <th className="px-3 py-2 font-medium">Group</th>
               <th className="px-3 py-2 font-medium">Assigned staff</th>
               <th className="px-3 py-2 font-medium">Already mapped?</th>
             </tr>
@@ -111,7 +109,6 @@ export function BulkForm({
                 </td>
                 <td className="px-3 py-2 whitespace-nowrap">{c.code}</td>
                 <td className="px-3 py-2">{c.name}</td>
-                <td className="px-3 py-2">{c.group}</td>
                 <td className="px-3 py-2">{c.defaultStaff}</td>
                 <td className="px-3 py-2 text-muted-foreground">
                   {c.mapping
@@ -124,7 +121,7 @@ export function BulkForm({
             ))}
             {clients.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-3 py-8 text-center text-muted-foreground">
+                <td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">
                   No active clients match these filters.
                 </td>
               </tr>

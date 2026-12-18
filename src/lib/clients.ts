@@ -61,7 +61,6 @@ export type ClientInput = {
   mobile?: string;
   whatsapp_number?: string;
   email?: string;
-  group_name?: string;
   staff?: string; // a user id (form) or a staff name / email (Excel)
   remarks?: string;
   active?: string;
@@ -81,7 +80,6 @@ export type ClientRecord = {
   mobile: string | null;
   whatsapp_number: string | null;
   email: string | null;
-  group_name: string | null;
   default_staff_id: string | null;
   remarks: string | null;
   active: boolean;
@@ -113,7 +111,6 @@ export const EXCEL_COLUMNS: { key: keyof ClientInput; header: string; width: num
   { key: "mobile", header: "Mobile", width: 14, note: "10 digits. +91 or a leading 0 is removed." },
   { key: "whatsapp_number", header: "WhatsApp number", width: 16, note: "10 digits. Left blank, the mobile number is used." },
   { key: "email", header: "Email", width: 28, note: "" },
-  { key: "group_name", header: "Group", width: 18, note: "e.g. a family or business group name." },
   { key: "staff", header: "Assigned staff", width: 20, note: "Name or email of a user in the app." },
   { key: "remarks", header: "Remarks", width: 30, note: "" },
   { key: "active", header: "Active", width: 8, note: "Yes or No. Left blank means Yes." },
@@ -159,7 +156,6 @@ const HEADER_ALIASES: Record<string, keyof ClientInput> = {
   whatsappno: "whatsapp_number",
   emailid: "email",
   emailaddress: "email",
-  groupname: "group_name",
   staff: "staff",
   assignedto: "staff",
   defaultstaff: "staff",
@@ -381,7 +377,6 @@ export function checkClient(input: ClientInput, staffList: StaffRef[]): CheckRes
       mobile,
       whatsapp_number,
       email,
-      group_name: clean(input.group_name) || null,
       default_staff_id,
       remarks: (input.remarks ?? "").trim() || null,
       active,

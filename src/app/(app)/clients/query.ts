@@ -7,7 +7,6 @@ import { can } from "@/lib/session";
 export type ClientFilters = {
   q: string;
   type: ClientType | "";
-  group: string;
   staff: string; // user id, "none" for unassigned, or ""
   status: "active" | "inactive" | "all" | "deleted";
   page: number;
@@ -24,7 +23,6 @@ export function parseFilters(params: Params, session: Session): ClientFilters {
   return {
     q: one(params.q).trim().slice(0, 100),
     type: (CLIENT_TYPES as readonly string[]).includes(type) ? (type as ClientType) : "",
-    group: one(params.group).trim(),
     staff: one(params.staff),
     // Only someone who may archive clients sees archived ones (to restore them).
     status:
@@ -47,11 +45,10 @@ export async function findClients(f: ClientFilters, opts: { all?: boolean; partn
     if (f.status === "active") query = query.eq("active", true);
     if (f.status === "inactive") query = query.eq("active", false);
     if (f.type) query = query.eq("type", f.type);
-    if (f.group) query = query.eq("group_name", f.group);
     if (f.staff === "none") query = query.is("default_staff_id", null);
     else if (/^[0-9a-f-]{36}$/i.test(f.staff)) query = query.eq("default_staff_id", f.staff);
     if (f.q) {
-      // search_text holds name, code, PAN, GSTINs and group in lower case.
+      // search_text holds name, code, PAN, GSTINs (and the old group text) in lower case.
       const words = f.q.toLowerCase().replace(/[%_*\\]/g, " ").split(/\s+/).filter(Boolean);
       for (const w of words) query = query.ilike("search_text", `%${w}%`);
     }
@@ -87,18 +84,6 @@ export async function firmStaff() {
   return data ?? [];
 }
 
-/** Group names in use, for the group filter. */
-export async function firmGroups(): Promise<string[]> {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("clients")
-    .select("group_name")
-    .eq("is_deleted", false)
-    .not("group_name", "is", null)
-    .limit(5000)
-    .returns<{ group_name: string }[]>();
-  return [...new Set((data ?? []).map((r) => r.group_name))].sort((a, b) => a.localeCompare(b));
-}
 
 /** How new client codes look for this firm (set by the partner under Settings > Firm). */
 export async function firmCodeFormat(): Promise<CodeFormat> {
