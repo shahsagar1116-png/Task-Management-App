@@ -2,7 +2,7 @@ import Form from "next/form";
 import Link from "next/link";
 import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
-import { CLIENT_TYPES, CLIENT_TYPE_LABELS } from "@/lib/clients";
+import { CLIENT_TYPES, CLIENT_TYPE_LABELS, TAG_MAX_LENGTH, cleanTag } from "@/lib/clients";
 import { FREQUENCY_LABELS, defaultStartPeriod, periodOptions } from "@/lib/compliance";
 import { listComplianceTypes } from "@/lib/compliance-db";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,7 +10,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { NotAllowed } from "../../not-allowed";
-import { firmStaff } from "../../clients/query";
+import { firmStaff, firmTags, tagLiteral } from "../../clients/query";
 import { BulkForm, type BulkClient } from "./bulk-form";
 import { TypeSelect } from "./type-select";
 
@@ -27,10 +27,11 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
   const q = one(sp.q).trim().slice(0, 100);
   const ctype = one(sp.ctype);
   const staffF = one(sp.staff);
+  const tagF = cleanTag(one(sp.tag)).slice(0, TAG_MAX_LENGTH);
   const show = one(sp.show) || "all"; // all | unmapped | mapped
 
   const supabase = await createClient();
-  const [{ types }, staff] = await Promise.all([listComplianceTypes(supabase), firmStaff()]);
+  const [{ types }, staff, tags] = await Promise.all([listComplianceTypes(supabase), firmStaff(), firmTags()]);
   const mappable = types.filter((t) => t.frequency !== "one-time");
   const type = mappable.find((t) => t.id === typeId);
   const staffName = new Map(staff.map((s) => [s.id, s.name]));
@@ -40,19 +41,20 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
   if (type) {
     let query = supabase
       .from("clients")
-      .select("id, name, client_code, default_staff_id")
+      .select("id, name, client_code, default_staff_id, tags")
       .eq("is_deleted", false)
       .eq("active", true);
     if ((CLIENT_TYPES as readonly string[]).includes(ctype)) query = query.eq("type", ctype);
     if (staffF === "none") query = query.is("default_staff_id", null);
     else if (/^[0-9a-f-]{36}$/i.test(staffF)) query = query.eq("default_staff_id", staffF);
+    if (tagF) query = query.filter("tags", "cs", tagLiteral(tagF));
     for (const w of q.toLowerCase().replace(/[%_*\\]/g, " ").split(/\s+/).filter(Boolean)) {
       query = query.ilike("search_text", `%${w}%`);
     }
     const { data } = await query
       .order("name")
       .limit(2001)
-      .returns<{ id: string; name: string; client_code: string | null; default_staff_id: string | null }[]>();
+      .returns<{ id: string; name: string; client_code: string | null; default_staff_id: string | null; tags: string[] }[]>();
     truncated = (data?.length ?? 0) > 2000;
 
     const { data: maps } = await supabase
@@ -70,6 +72,7 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
         id: c.id,
         name: c.name,
         code: c.client_code,
+        tags: c.tags ?? [],
         defaultStaff: c.default_staff_id ? (staffName.get(c.default_staff_id) ?? "") : "",
         mapping: m
           ? {
@@ -150,6 +153,17 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
               </Select>
             </div>
             <div className="flex flex-col gap-1.5">
+              <Label htmlFor="tag">Client tag</Label>
+              <Select id="tag" name="tag" defaultValue={tagF}>
+                <option value="">Any tag</option>
+                {tags.map((t) => (
+                  <option key={t.tag} value={t.tag}>
+                    {t.tag} ({t.clients})
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="show">Show</Label>
               <Select id="show" name="show" defaultValue={show}>
                 <option value="all">All active clients</option>
@@ -157,7 +171,7 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
                 <option value="mapped">Already mapped</option>
               </Select>
             </div>
-            <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-4">
+            <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-3">
               <Button type="submit">Show clients</Button>
               <Link href="/compliances/bulk" className={buttonVariants({ variant: "ghost" })}>
                 Clear

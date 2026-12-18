@@ -442,6 +442,22 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   r = await as(M, `insert into tasks (client_id, compliance_type_id, period_label, title, gstin) values ('${X}','${G3B}','Feb-2027','x','${G27}') returning id`); check("same period, other GSTIN allowed", r.rows?.length === 1, r);
   r = await as(M, `insert into tasks (client_id, compliance_type_id, period_label, title, gstin) values ('${X}','${G3B}','Feb-2027','x','${G27}')`); check("same period and GSTIN refused", !!r.error, r);
 }
+// client tags
+{
+  r = await as(M, `insert into clients (name, tags) values ('Tag A', '{" ITR  only ","Family returns","itr only",""}') returning id, tags, search_text`);
+  const TA = r.rows?.[0]?.id;
+  check("tags tidied, repeats and blanks dropped", JSON.stringify(r.rows?.[0]?.tags) === JSON.stringify(["ITR only", "Family returns"]), r);
+  check("search finds tags", /family returns/.test(r.rows?.[0]?.search_text ?? ""), r);
+  r = await as(M, `insert into clients (name) values ('Tag B') returning id`); const TB = r.rows[0].id;
+  r = await as(M, `insert into clients (name, tags) values ('Too many', '{a,b,c,d,e,f,g,h,i,j,k}')`); check("at most 10 tags", /at most 10 tags/.test(r.error ?? ""), r);
+  r = await as(M, `select public.set_client_tag(array['${TA}','${TB}']::uuid[], 'ITR only', true) n`); check("bulk add skips clients that have it", r.rows?.[0]?.n === 1, r);
+  r = await as(S, `select public.set_client_tag(array['${TA}','${TB}']::uuid[], 'NRI', true) n`); check("staff cannot tag clients", r.rows?.[0]?.n === 0 || !!r.error, r);
+  r = await as(S, `select tag, clients from public.client_tags() where tag='ITR only'`); check("firm tags with counts", r.rows?.[0]?.clients === 2, r);
+  r = await as(O, `select count(*)::int n from public.client_tags()`); check("other firm sees no tags", r.rows?.[0]?.n === 0, r);
+  r = await as(M, `select count(*)::int n from clients where tags @> '{"ITR only"}'`); check("filter by tag", r.rows?.[0]?.n === 2, r);
+  r = await as(M, `select public.set_client_tag(array['${TA}','${TB}']::uuid[], 'itr ONLY', false) n`); check("bulk remove ignores capitals", r.rows?.[0]?.n === 2, r);
+  r = await as(M, `select tags from clients where id='${TA}'`); check("other tags kept", JSON.stringify(r.rows?.[0]?.tags) === JSON.stringify(["Family returns"]), r);
+}
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);
 r = await as(S2, `select count(*)::int n from users`); check("inactive user sees nothing", r.rows?.[0].n === 0, r);

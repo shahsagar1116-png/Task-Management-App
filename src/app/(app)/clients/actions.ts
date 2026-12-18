@@ -5,15 +5,15 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSession, can } from "@/lib/session";
 import type { Permission } from "@/lib/permissions";
-import { checkClient, clientDbError, nextClientCode, type ClientInput } from "@/lib/clients";
+import { checkClient, cleanTag, clientDbError, matchTagSpelling, nextClientCode, TAG_MAX_LENGTH, type ClientInput } from "@/lib/clients";
 import { cleanGstinInfo } from "@/lib/gst";
-import { firmCodeFormat, firmStaff } from "./query";
+import { firmCodeFormat, firmStaff, firmTags } from "./query";
 
 export type FormState = { errors?: string[]; warnings?: string[]; values?: ClientInput };
 
 const FIELDS: (keyof ClientInput)[] = [
   "client_code", "name", "type", "pan", "gstins", "gstin_info", "tan", "cin_llpin", "contact_person",
-  "mobile", "whatsapp_number", "email", "staff", "remarks", "active",
+  "mobile", "whatsapp_number", "email", "staff", "remarks", "tags", "active",
 ];
 
 async function editorSession(perm: Permission) {
@@ -33,10 +33,14 @@ export async function saveClient(_prev: FormState, formData: FormData): Promise<
   const session = await editorSession("clients_edit");
   if (!session) return { errors: ["Your role is not allowed to add or edit clients."], values };
 
-  const staff = await firmStaff();
+  const [staff, tags] = await Promise.all([firmStaff(), firmTags()]);
   const { record: checked, errors, warnings } = checkClient(values, staff);
   if (errors.length) return { errors, values };
-  const record = { ...checked, gstin_info: cleanGstinInfo(values.gstin_info, checked.gstins) };
+  const record = {
+    ...checked,
+    gstin_info: cleanGstinInfo(values.gstin_info, checked.gstins),
+    tags: matchTagSpelling(checked.tags, tags.map((t) => t.tag)),
+  };
   if (warnings.length && !warningsSeen) return { warnings, values };
 
   const supabase = await createClient();
@@ -87,4 +91,35 @@ export async function setClientDeleted(formData: FormData): Promise<void> {
   await supabase.from("clients").update({ is_deleted: deleted }).eq("id", id);
   revalidatePath("/clients");
   redirect(deleted ? "/clients?deleted=1" : `/clients/${id}`);
+}
+
+export type TagBulkState = { error?: string; done?: string; n?: number };
+
+/** Add or remove one tag on the ticked clients (client list). */
+export async function bulkTag(prev: TagBulkState, formData: FormData): Promise<TagBulkState> {
+  const n = (prev.n ?? 0) + 1;
+  const session = await editorSession("clients_edit");
+  if (!session) return { error: "Your role is not allowed to change clients.", n };
+  const ids = formData.getAll("client").map(String).filter((x) => /^[0-9a-f-]{36}$/i.test(x));
+  const add = formData.get("mode") !== "remove";
+  let tag = cleanTag(String(formData.get("tag") ?? ""));
+  if (!ids.length) return { error: "Tick at least one client.", n };
+  if (!tag) return { error: "Type or choose a tag.", n };
+  if (tag.length > TAG_MAX_LENGTH) return { error: `A tag can be at most ${TAG_MAX_LENGTH} characters.`, n };
+  const existing = await firmTags();
+  tag = matchTagSpelling([tag], existing.map((t) => t.tag))[0];
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("set_client_tag", { p_clients: ids, p_tag: tag, p_add: add });
+  if (error) return { error: clientDbError(error.message), n };
+  revalidatePath("/clients");
+  const changed = Number(data ?? 0);
+  const word = (k: number) => `${k} client${k === 1 ? "" : "s"}`;
+  const skipped = ids.length - changed;
+  return {
+    done: add
+      ? `Tag “${tag}” added to ${word(changed)}${skipped ? ` (${word(skipped)} already had it)` : ""}.`
+      : `Tag “${tag}” removed from ${word(changed)}${skipped ? ` (${word(skipped)} did not have it)` : ""}.`,
+    n,
+  };
 }

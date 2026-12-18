@@ -9,7 +9,9 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Alert } from "@/components/ui/alert";
-import { PAGE_SIZE, findClients, firmStaff, parseFilters, type ClientFilters } from "./query";
+import { Tags } from "@/components/ui/tag";
+import { PAGE_SIZE, findClients, firmStaff, firmTags, parseFilters, type ClientFilters } from "./query";
+import { BulkTagForm } from "./bulk-tags";
 
 export const metadata = { title: "Clients" };
 
@@ -19,6 +21,7 @@ function filterUrl(path: string, f: ClientFilters, changes: Partial<ClientFilter
   if (merged.q) p.set("q", merged.q);
   if (merged.type) p.set("type", merged.type);
   if (merged.staff) p.set("staff", merged.staff);
+  if (merged.tag) p.set("tag", merged.tag);
   if (merged.status !== "active") p.set("status", merged.status);
   if (merged.page > 1) p.set("page", String(merged.page));
   const qs = p.toString();
@@ -32,6 +35,7 @@ export default async function ClientsPage({
 }) {
   // Start the lists that don't depend on the login while the login is checked.
   const staffP = firmStaff();
+  const tagsP = firmTags();
   const [session, params] = await Promise.all([requireSession(), searchParams]);
   const canEdit = can(session, "clients_edit");
   const canExport = can(session, "clients_export");
@@ -39,14 +43,17 @@ export default async function ClientsPage({
   const f = parseFilters(params, session);
   const deletedNotice = params.deleted === "1";
 
-  const [{ clients, count, error }, staff] = await Promise.all([findClients(f, { partner: canArchive }), staffP]);
+  const [{ clients, count, error }, staff, tags] = await Promise.all([findClients(f, { partner: canArchive }), staffP, tagsP]);
+  const tagHref = (t: string) => filterUrl("/clients", f, { tag: t, page: 1 });
+  // A tag in the address that no client has any more still shows in the box.
+  const tagChoices = f.tag && !tags.some((t) => t.tag === f.tag) ? [...tags, { tag: f.tag, clients: 0 }] : tags;
   const staffName = new Map(staff.map((s) => [s.id, s.name]));
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
   const firstShown = count === 0 ? 0 : (f.page - 1) * PAGE_SIZE + 1;
   const lastShown = Math.min(count, f.page * PAGE_SIZE);
 
   const emptyText =
-    f.q || f.type || f.staff || f.status !== "active"
+    f.q || f.type || f.staff || f.tag || f.status !== "active"
       ? "No clients match these filters."
       : canEdit
         ? "No clients yet. Add one, or import your client list from Excel."
@@ -80,10 +87,10 @@ export default async function ClientsPage({
       <MobileCollapse label="Search and filters">
       <Card>
         <CardContent className="pt-6">
-          <Form key={JSON.stringify(params)} action="/clients" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+          <Form key={JSON.stringify(params)} action="/clients" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">
             <div className="flex flex-col gap-1.5 lg:col-span-2">
               <Label htmlFor="q">Search</Label>
-              <Input id="q" name="q" defaultValue={f.q} placeholder="Name, code, PAN or GSTIN" />
+              <Input id="q" name="q" defaultValue={f.q} placeholder="Name, code, PAN, GSTIN or tag" />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="type">Type</Label>
@@ -109,6 +116,17 @@ export default async function ClientsPage({
               </Select>
             </div>
             <div className="flex flex-col gap-1.5">
+              <Label htmlFor="tag">Tag</Label>
+              <Select id="tag" name="tag" defaultValue={f.tag}>
+                <option value="">Any tag</option>
+                {tagChoices.map((t) => (
+                  <option key={t.tag} value={t.tag}>
+                    {t.tag} ({t.clients})
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="status">Show</Label>
               <Select id="status" name="status" defaultValue={f.status}>
                 <option value="all">All</option>
@@ -117,7 +135,7 @@ export default async function ClientsPage({
                 {canArchive && <option value="deleted">Archived</option>}
               </Select>
             </div>
-            <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-6">
+            <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-7">
               <Button type="submit">Search</Button>
               <Link href="/clients" className={buttonVariants({ variant: "ghost" })}>
                 Clear
@@ -159,6 +177,7 @@ export default async function ClientsPage({
               {c.default_staff_id && <span>{staffName.get(c.default_staff_id)}</span>}
               {c.is_deleted ? <span>Archived</span> : !c.active && <span>Inactive</span>}
             </span>
+            <Tags tags={c.tags} />
           </Link>
         ))}
         {clients.length === 0 && (
@@ -166,11 +185,18 @@ export default async function ClientsPage({
         )}
       </div>
 
+      {(() => {
+        const table = (
       <Card className="hidden sm:block">
         <CardContent className="overflow-x-auto p-0">
           <table className="w-full min-w-[900px] text-left text-sm">
             <thead className="border-b bg-muted/50 text-muted-foreground">
               <tr>
+                {canEdit && (
+                  <th className="w-10 py-2 pl-4 pr-0">
+                    <input type="checkbox" data-all aria-label="Tick all clients on this page" className="size-4 align-middle" />
+                  </th>
+                )}
                 <th className="px-4 py-2 font-medium">Code</th>
                 <th className="px-4 py-2 font-medium">Name</th>
                 <th className="px-4 py-2 font-medium">Type</th>
@@ -183,6 +209,13 @@ export default async function ClientsPage({
             <tbody className="divide-y">
               {clients.map((c) => (
                 <tr key={c.id} className={cn("hover:bg-muted/40", (!c.active || c.is_deleted) && "text-muted-foreground")}>
+                  {canEdit && (
+                    <td className="py-2 pl-4 pr-0">
+                      {!c.is_deleted && (
+                        <input type="checkbox" name="client" value={c.id} aria-label={`Tick ${c.name}`} className="size-4 align-middle" />
+                      )}
+                    </td>
+                  )}
                   <td className="px-4 py-2 whitespace-nowrap">{c.client_code}</td>
                   <td className="px-4 py-2">
                     <Link href={`/clients/${c.id}`} className="inline-flex items-center gap-2.5 font-medium text-slate-900 hover:text-indigo-600">
@@ -194,6 +227,7 @@ export default async function ClientsPage({
                     ) : (
                       !c.active && <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs">Inactive</span>
                     )}
+                    <Tags tags={c.tags} hrefFor={tagHref} className="mt-1 pl-[2.625rem]" />
                   </td>
                   <td className="px-4 py-2">{c.type ? CLIENT_TYPE_LABELS[c.type] : ""}</td>
                   <td className="px-4 py-2 font-mono text-xs">{c.pan}</td>
@@ -208,7 +242,7 @@ export default async function ClientsPage({
               ))}
               {clients.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={canEdit ? 8 : 7} className="px-4 py-8 text-center text-muted-foreground">
                     {emptyText}
                   </td>
                 </tr>
@@ -217,6 +251,9 @@ export default async function ClientsPage({
           </table>
         </CardContent>
       </Card>
+        );
+        return canEdit ? <BulkTagForm firmTags={tags.map((t) => t.tag)}>{table}</BulkTagForm> : table;
+      })()}
 
       {pages > 1 && (
         <div className="flex items-center justify-center gap-3 text-sm">
