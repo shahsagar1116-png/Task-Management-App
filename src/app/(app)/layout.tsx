@@ -84,7 +84,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <SidebarFrame initialCollapsed={collapsed}>
       {/* Left menu on desktop; the round button on its edge makes it narrow (icons only) */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[17rem] flex-col bg-[#0d1224] text-slate-300 transition-[width] duration-200 group-data-[sidebar=closed]/sb:w-[4.5rem] lg:flex">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[13rem] flex-col bg-[#0d1224] text-slate-300 transition-[width] duration-200 group-data-[sidebar=closed]/sb:w-[4.5rem] lg:flex">
         <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="absolute -left-20 -top-24 h-64 w-64 rounded-full bg-indigo-600/25 blur-3xl" />
           <div className="absolute -bottom-24 -right-16 h-64 w-64 rounded-full bg-violet-600/15 blur-3xl" />
@@ -93,14 +93,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Link
           href="/dashboard"
           title={brand}
-          className="relative flex items-center gap-3 overflow-hidden px-5 pb-6 pt-6 group-data-[sidebar=closed]/sb:px-4"
+          className="relative flex items-center gap-2.5 overflow-hidden px-4 pb-5 pt-6 group-data-[sidebar=closed]/sb:px-4"
         >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-400 via-indigo-500 to-violet-600 text-xs font-bold tracking-wide text-white shadow-lg shadow-indigo-900/50 ring-1 ring-white/20">
             {initials(brand)}
           </span>
           <span className="min-w-0 leading-tight group-data-[sidebar=closed]/sb:hidden">
             <span className="block text-sm font-semibold text-white">{brand}</span>
-            <span className="block text-xs text-slate-400">Compliance workspace</span>
+            <span className="block whitespace-nowrap text-[0.7rem] text-slate-400">Compliance workspace</span>
           </span>
         </Link>
         <nav className="relative flex flex-1 flex-col gap-7 overflow-y-auto overflow-x-hidden px-3 py-1">
