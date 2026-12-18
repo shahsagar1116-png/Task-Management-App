@@ -3,9 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSession, can } from "@/lib/session";
-import { checkClient, clientDbError, nextClientCode, type ClientRecord } from "@/lib/clients";
+import { checkClient, clientDbError, matchTagSpelling, nextClientCode, type ClientRecord } from "@/lib/clients";
 import { readClientSheet } from "@/lib/excel";
-import { firmCodeFormat, firmStaff } from "../query";
+import { firmCodeFormat, firmStaff, firmTags } from "../query";
 
 export type ImportRow = {
   row: number; // row number in the Excel sheet
@@ -47,7 +47,10 @@ export async function importClients(_prev: ImportState, formData: FormData): Pro
   if (sheet.rows.length > 5000) return { error: "Please import at most 5,000 clients at a time." };
 
   const supabase = await createClient();
-  const staff = (await firmStaff()).filter((s) => s.active);
+  const [allStaff, tagList] = await Promise.all([firmStaff(), firmTags()]);
+  const staff = allStaff.filter((s) => s.active);
+  // Tags already in use keep their spelling; new ones take the first spelling in the file.
+  const knownTags = tagList.map((t) => t.tag);
 
   // Clients already in the app, to skip them instead of adding them twice.
   const existing: { client_code: string | null; name: string; pan: string | null }[] = [];
@@ -73,6 +76,8 @@ export async function importClients(_prev: ImportState, formData: FormData): Pro
 
   for (const { rowNumber, input } of sheet.rows) {
     const { record, errors, warnings } = checkClient(input, staff);
+    record.tags = matchTagSpelling(record.tags, knownTags);
+    for (const t of record.tags) if (!knownTags.some((k) => k.toLowerCase() === t.toLowerCase())) knownTags.push(t);
     const code = record.client_code?.toLowerCase();
     let status: ImportRow["status"] = "new";
 

@@ -12,6 +12,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Alert } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { firmStaff } from "../query";
+import { Tag, Tags, clientTagHref } from "@/components/ui/tag";
 import { DeleteClientButton } from "./delete-button";
 import { GST_SCHEME_LABELS, defaultMappingGstins, gstState, gstinName, type GstinInfo } from "@/lib/gst";
 import { MappingForm, type MappingRow } from "./mapping-form";
@@ -84,6 +85,9 @@ export default async function ClientPage({
             {c.client_code && <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-700">{c.client_code}</span>}
             {c.type && <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 font-medium text-indigo-700">{CLIENT_TYPE_LABELS[c.type]}</span>}
             {c.pan && <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-slate-600">PAN {c.pan}</span>}
+            {(c.tags ?? []).map((t) => (
+              <Tag key={t} tag={t} href={clientTagHref(t)} className="px-2.5" />
+            ))}
           </div>
           </div>
         </div>
@@ -171,6 +175,7 @@ function Profile({ c, staffName }: { c: Client; staffName: Map<string, string> }
     ["WhatsApp number", c.whatsapp_number],
     ["Email", c.email],
     ["Assigned staff", c.default_staff_id ? staffName.get(c.default_staff_id) : ""],
+    ["Tags", <Tags key="t" tags={c.tags ?? []} hrefFor={clientTagHref} />],
     ["Remarks", <span key="r" className="whitespace-pre-wrap">{c.remarks}</span>],
     ["Status", c.active ? "Active" : "Inactive"],
     ["Added on", formatDate(c.created_at)],

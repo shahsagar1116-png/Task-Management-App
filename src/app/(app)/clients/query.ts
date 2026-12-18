@@ -1,6 +1,6 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import { CLIENT_COLUMNS, CLIENT_TYPES, DEFAULT_CODE_FORMAT, type Client, type ClientType, type CodeFormat } from "@/lib/clients";
+import { CLIENT_COLUMNS, CLIENT_TYPES, TAG_MAX_LENGTH, cleanTag, DEFAULT_CODE_FORMAT, type Client, type ClientType, type CodeFormat } from "@/lib/clients";
 import type { Session } from "@/lib/session";
 import { can } from "@/lib/session";
 
@@ -8,6 +8,7 @@ export type ClientFilters = {
   q: string;
   type: ClientType | "";
   staff: string; // user id, "none" for unassigned, or ""
+  tag: string; // a tag, or ""
   status: "active" | "inactive" | "all" | "deleted";
   page: number;
 };
@@ -24,6 +25,7 @@ export function parseFilters(params: Params, session: Session): ClientFilters {
     q: one(params.q).trim().slice(0, 100),
     type: (CLIENT_TYPES as readonly string[]).includes(type) ? (type as ClientType) : "",
     staff: one(params.staff),
+    tag: cleanTag(one(params.tag)).slice(0, TAG_MAX_LENGTH),
     // Only someone who may archive clients sees archived ones (to restore them).
     status:
       status === "inactive" || status === "all" || (status === "deleted" && can(session, "clients_archive"))
@@ -33,7 +35,6 @@ export function parseFilters(params: Params, session: Session): ClientFilters {
   };
 }
 
-/** Clients matching the filters. Row Level Security limits them to the user's firm. */
 /** Clients matching the filters. Row Level Security limits them to the user's firm. */
 export async function findClients(f: ClientFilters, opts: { all?: boolean; partner?: boolean } = {}) {
   const allowArchived = !!opts.partner;
@@ -47,6 +48,7 @@ export async function findClients(f: ClientFilters, opts: { all?: boolean; partn
     if (f.type) query = query.eq("type", f.type);
     if (f.staff === "none") query = query.is("default_staff_id", null);
     else if (/^[0-9a-f-]{36}$/i.test(f.staff)) query = query.eq("default_staff_id", f.staff);
+    if (f.tag) query = query.filter("tags", "cs", tagLiteral(f.tag));
     if (f.q) {
       // search_text holds name, code, PAN, GSTINs (and the old group text) in lower case.
       const words = f.q.toLowerCase().replace(/[%_*\\]/g, " ").split(/\s+/).filter(Boolean);
@@ -70,6 +72,20 @@ export async function findClients(f: ClientFilters, opts: { all?: boolean; partn
   const from = (f.page - 1) * PAGE_SIZE;
   const { data, count, error } = await build().range(from, from + PAGE_SIZE - 1).returns<Client[]>();
   return { clients: data ?? [], count: count ?? 0, error: error?.message ?? null };
+}
+
+/** A Postgres array holding one tag, for a "contains" filter. Tags never hold quotes or backslashes (cleanTag). */
+export function tagLiteral(tag: string) {
+  return `{"${tag}"}`;
+}
+
+export type FirmTag = { tag: string; clients: number };
+
+/** The firm's tags, A to Z, with how many clients carry each. */
+export async function firmTags(): Promise<FirmTag[]> {
+  const supabase = await createClient();
+  const { data } = await supabase.rpc("client_tags");
+  return (data as FirmTag[] | null) ?? [];
 }
 
 /** Active users of the firm, for the staff filter and the assigned-staff box. */

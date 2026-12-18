@@ -14,12 +14,15 @@ import {
 import type { Session } from "@/lib/session";
 import type { GstinInfo } from "@/lib/gst";
 import { can } from "@/lib/session";
+import { TAG_MAX_LENGTH, cleanTag } from "@/lib/clients";
+import { tagLiteral } from "../clients/query";
 
 export type TaskFilters = {
   q: string;
   status: TaskStatus | "open" | "closed" | "all";
   staff: string; // user id, "none", or ""
   client: string; // client id or ""
+  tag: string; // client tag or ""
   compliance: string; // compliance type id, "adhoc", or ""
   period: string;
   // overdue / week / soon: open tasks by due date. followup: waiting on client
@@ -75,6 +78,7 @@ export function parseFilters(params: Params, session: Session): TaskFilters {
     status: isTaskStatus(status) || ["closed", "all"].includes(status) ? (status as TaskFilters["status"]) : "open",
     staff: !can(session, "tasks_all") ? "" : staff === "none" || UUID.test(staff) ? staff : "",
     client: UUID.test(one(params.client)) ? one(params.client) : "",
+    tag: cleanTag(one(params.tag)).slice(0, TAG_MAX_LENGTH),
     compliance: compliance === "adhoc" || UUID.test(compliance) ? compliance : "",
     period: one(params.period).trim().slice(0, 30),
     due: (DUE_FILTERS as readonly string[]).includes(due) ? (due as TaskFilters["due"]) : "",
@@ -93,6 +97,7 @@ export function taskListUrl(f: TaskFilters, changes: Partial<TaskFilters> = {}, 
   if (m.status !== "open") p.set("status", m.status);
   if (m.staff) p.set("staff", m.staff);
   if (m.client) p.set("client", m.client);
+  if (m.tag) p.set("tag", m.tag);
   if (m.compliance) p.set("compliance", m.compliance);
   if (m.period) p.set("period", m.period);
   if (m.due) p.set("due", m.due);
@@ -104,7 +109,7 @@ export function taskListUrl(f: TaskFilters, changes: Partial<TaskFilters> = {}, 
 }
 
 export function hasFilters(f: TaskFilters) {
-  return !!(f.q || f.status !== "open" || f.staff || f.client || f.compliance || f.period || f.due || f.deleted);
+  return !!(f.q || f.status !== "open" || f.staff || f.client || f.tag || f.compliance || f.period || f.due || f.deleted);
 }
 
 /**
@@ -122,7 +127,10 @@ export async function findTasks(f: TaskFilters, opts: { all?: boolean; limit?: n
   const supabase = await createClient();
   const today = todayIst();
   const build = () => {
-    let q = supabase.from("tasks").select(TASK_LIST_COLUMNS, { count: "exact" }).eq("is_deleted", f.deleted);
+    // With a tag, only tasks of clients that carry it (an inner join on the client).
+    const columns = f.tag ? TASK_LIST_COLUMNS.replace("clients(", "clients!inner(") : TASK_LIST_COLUMNS;
+    let q = supabase.from("tasks").select(columns, { count: "exact" }).eq("is_deleted", f.deleted);
+    if (f.tag) q = q.filter("clients.tags", "cs", tagLiteral(f.tag));
     // These pick their own status, so the status box is ignored.
     const ownStatus = f.due === "followup" || f.due === "done" || f.due === "review" || f.due === "stuck";
     if (f.due === "stuck") q = q.or(stuckFilter(today));

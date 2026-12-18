@@ -2,7 +2,7 @@
 // Run with: npm run test:unit
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkClient, gstinCheckChar, isValidGstin, matchHeader, nextClientCode, normalizeMobile } from "../src/lib/clients.ts";
+import { checkClient, cleanTag, gstinCheckChar, isValidGstin, matchHeader, matchTagSpelling, nextClientCode, normalizeMobile, parseTags } from "../src/lib/clients.ts";
 
 const staff = [
   { id: "u1", name: "Vidhi", email: "vidhi@firm.in" },
@@ -85,4 +85,18 @@ test("import: GSTIN short names and Monthly / QRMP, one per GSTIN in order", () 
   assert.equal(checkClient({ name: "X", gstins: g1 }, staff).record.gstin_info[g1], undefined);
   assert.equal(matchHeader("GSTIN short names"), "gstin_names");
   assert.equal(matchHeader("GST filing"), "gstin_schemes");
+});
+
+test("tags: several per client, tidied, no repeats", () => {
+  assert.deepEqual(parseTags("ITR only, Family  returns; itr ONLY\nNRI").tags, ["ITR only", "Family returns", "NRI"]);
+  assert.deepEqual(parseTags("").tags, []);
+  assert.equal(cleanTag(' {Shah "family"} '), "Shah family");
+  assert.equal(parseTags("x".repeat(31)).errors.length, 1);
+  assert.equal(parseTags(Array.from({ length: 11 }, (_, i) => `T${i}`).join(",")).errors.length, 1);
+  const r = checkClient({ name: "X", tags: "ITR only, Family returns" }, staff);
+  assert.deepEqual(r.record.tags, ["ITR only", "Family returns"]);
+  assert.deepEqual(checkClient({ name: "X" }, staff).record.tags, []);
+  assert.deepEqual(matchTagSpelling(["itr only", "New"], ["ITR only"]), ["ITR only", "New"]);
+  assert.equal(matchHeader("Tags"), "tags");
+  assert.equal(matchHeader("Group"), "tags");
 });
