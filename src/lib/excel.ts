@@ -114,6 +114,7 @@ export async function clientWorkbook(rows: ClientInput[], opts: { template: bool
     help.addRow({});
     help.addRow({ header: "Tips", note: "Fill one client per row on the Clients sheet, starting on row 2. Keep the headings in row 1." });
     help.addRow({ header: "Example", note: "SBS001 | Shah Traders | Firm | AAAFS1234K | 24AAAFS1234K1ZH | ... | 9825012345 | ... | Vidhi | ... | Yes" });
+    help.addRow({ header: "More than one GSTIN", note: "GSTIN: 24AAAFS1234K1ZH, 27AAAFS1234K1ZD | GSTIN short names: Ahmedabad, Mumbai branch | GST filing: Monthly, QRMP. Each GSTIN gets its own GST tasks." });
     help.addRow({ header: "", note: "Clients whose client code is already in the app are skipped, so a file can be imported again safely." });
   }
 

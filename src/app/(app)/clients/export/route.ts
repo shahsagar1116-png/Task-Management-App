@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getSession, can } from "@/lib/session";
 import { CLIENT_TYPE_LABELS } from "@/lib/clients";
 import { XLSX_TYPE, clientWorkbook } from "@/lib/excel";
+
+const GST_FILING_WORDS: Record<string, string> = { monthly: "Monthly", qrmp: "QRMP" };
 import { findClients, firmStaff, parseFilters } from "../query";
 
 // Client list as Excel, with the same filters as the screen. The columns match
@@ -22,6 +24,10 @@ export async function GET(request: NextRequest) {
       type: c.type ? CLIENT_TYPE_LABELS[c.type] : "",
       pan: c.pan ?? "",
       gstins: c.gstins.join(", "),
+      gstin_names: c.gstins.some((g) => c.gstin_info?.[g]?.label) ? c.gstins.map((g) => c.gstin_info?.[g]?.label ?? "").join(", ") : "",
+      gstin_schemes: c.gstins.some((g) => c.gstin_info?.[g]?.scheme)
+        ? c.gstins.map((g) => GST_FILING_WORDS[c.gstin_info?.[g]?.scheme ?? ""] ?? "").join(", ")
+        : "",
       tan: c.tan ?? "",
       cin_llpin: c.cin_llpin ?? "",
       contact_person: c.contact_person ?? "",

@@ -74,3 +74,15 @@ test("Excel headings and client codes", () => {
   assert.equal(sbs(), "SBS011");
   assert.equal(nextClientCode([], { prefix: "SBS/", digits: 3 })(), "SBS/001");
 });
+
+test("import: GSTIN short names and Monthly / QRMP, one per GSTIN in order", () => {
+  const g1 = g("24AAAFS1234K1Z"), g2 = g("27AAAFS1234K1Z"), g3 = g("07AAAFS1234K1Z");
+  const r = checkClient({ name: "X", pan: "AAAFS1234K", gstins: `${g1}, ${g2}, ${g3}`, gstin_names: "Ahmedabad, , Delhi", gstin_schemes: "Monthly, quarterly" }, staff);
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.record.gstin_info, { [g1]: { label: "Ahmedabad", scheme: "monthly" }, [g2]: { scheme: "qrmp" }, [g3]: { label: "Delhi" } });
+  const bad = checkClient({ name: "X", gstins: g1, gstin_names: "A, B", gstin_schemes: "weekly" }, staff);
+  assert.equal(bad.errors.length, 2);
+  assert.equal(checkClient({ name: "X", gstins: g1 }, staff).record.gstin_info[g1], undefined);
+  assert.equal(matchHeader("GSTIN short names"), "gstin_names");
+  assert.equal(matchHeader("GST filing"), "gstin_schemes");
+});
