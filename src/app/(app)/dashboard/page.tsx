@@ -1,3 +1,4 @@
+import Form from "next/form";
 import Link from "next/link";
 import { can, requireSession } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -628,7 +629,7 @@ export default async function DashboardPage({
             <p className="text-sm text-muted-foreground">Add a compliance type to see the grid.</p>
           ) : (
             <>
-              <form method="get" className="flex flex-wrap items-end gap-3">
+              <Form key={JSON.stringify(params)} action="/dashboard" className="flex flex-wrap items-end gap-3">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="ct">Compliance</Label>
                   <Select id="ct" name="ct" defaultValue={ct.id}>
@@ -652,7 +653,7 @@ export default async function DashboardPage({
                 <Button type="submit" variant="outline">
                   Show
                 </Button>
-              </form>
+              </Form>
               {gridError && <Alert tone="error">Could not load the grid: {gridError}</Alert>}
               {grid && grid.rows.length === 0 ? (
                 <p className="text-sm text-muted-foreground">

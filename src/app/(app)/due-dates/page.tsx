@@ -1,3 +1,4 @@
+import Form from "next/form";
 import Link from "next/link";
 import { MobileCollapse } from "@/components/ui/mobile-collapse";
 import { requireSession, can } from "@/lib/session";
@@ -103,7 +104,7 @@ export default async function DueDatesPage({ searchParams }: { searchParams: Pro
       <MobileCollapse label="Filters">
       <Card>
         <CardContent className="pt-6">
-          <form method="get" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <Form key={JSON.stringify(sp)} action="/due-dates" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="fy">Year</Label>
               <Select id="fy" name="fy" defaultValue={fy === null ? "all" : String(fy)}>
@@ -151,7 +152,7 @@ export default async function DueDatesPage({ searchParams }: { searchParams: Pro
                 Clear
               </Link>
             </div>
-          </form>
+          </Form>
           <p className="mt-3 text-xs text-muted-foreground">
             “Year” is the financial year the period belongs to. The year is chosen by the period, so the
             income tax return for AY 2027-28 is under FY 2026-27.

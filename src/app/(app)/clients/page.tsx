@@ -1,3 +1,4 @@
+import Form from "next/form";
 import Link from "next/link";
 import { Avatar, Person } from "@/components/ui/avatar";
 import { MobileCollapse } from "@/components/ui/mobile-collapse";
@@ -81,7 +82,7 @@ export default async function ClientsPage({
       <MobileCollapse label="Search and filters">
       <Card>
         <CardContent className="pt-6">
-          <form method="get" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+          <Form key={JSON.stringify(params)} action="/clients" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <div className="flex flex-col gap-1.5 lg:col-span-2">
               <Label htmlFor="q">Search</Label>
               <Input id="q" name="q" defaultValue={f.q} placeholder="Name, code, PAN or GSTIN" />
@@ -138,7 +139,7 @@ export default async function ClientsPage({
                 {count === 0 ? "No clients" : `Showing ${firstShown}–${lastShown} of ${count}`}
               </span>
             </div>
-          </form>
+          </Form>
         </CardContent>
       </Card>
       </MobileCollapse>
