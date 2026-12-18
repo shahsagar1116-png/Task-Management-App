@@ -178,7 +178,7 @@ function GstinFields({ gstins, info }: { gstins: string; info: string }) {
       <input type="hidden" name="gstins" value={filled.map((r) => r.gstin).join("\n")} />
       <input type="hidden" name="gstin_info" value={infoJson} />
       <div className="text-sm font-medium">GSTIN</div>
-      <div className="hidden gap-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_11rem_5rem]">
+      <div className="hidden gap-2 text-xs text-muted-foreground lg:grid lg:grid-cols-[minmax(10rem,15rem)_minmax(8rem,1fr)_minmax(9rem,11rem)_auto]">
         <span>GSTIN</span>
         <span>Short name (optional), e.g. Mumbai branch</span>
         <span>Files GST returns</span>
@@ -187,7 +187,7 @@ function GstinFields({ gstins, info }: { gstins: string; info: string }) {
       {rows.map((r) => {
         const state = r.gstin.length >= 2 ? gstState(r.gstin.toUpperCase()) : null;
         return (
-          <div key={r.key} className="grid gap-2 rounded-lg border p-2 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_11rem_5rem] sm:items-start sm:border-0 sm:p-0">
+          <div key={r.key} className="grid gap-2 rounded-lg border p-2 sm:grid-cols-2 lg:items-start lg:border-0 lg:p-0 lg:grid-cols-[minmax(10rem,15rem)_minmax(8rem,1fr)_minmax(9rem,11rem)_auto]">
             <div>
               <Input
                 value={r.gstin}
