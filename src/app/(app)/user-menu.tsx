@@ -113,7 +113,7 @@ export function UserMenu({
         title={narrow ? `${userName} · ${roleLabel}` : undefined}
         className={
           "flex w-full items-center rounded-2xl text-left ring-1 transition-colors " +
-          (narrow ? "justify-center p-1.5 " : "gap-3 p-3 ") +
+          (narrow ? "justify-center p-1.5 " : "gap-2.5 p-2.5 ") +
           (open || onSettingsPage
             ? "bg-white/[0.08] ring-indigo-400/30"
             : "bg-white/[0.04] ring-white/10 hover:bg-white/[0.07]")
@@ -124,12 +124,11 @@ export function UserMenu({
           <>
             <span className="min-w-0 flex-1 leading-tight">
               <span className="block truncate text-sm font-medium text-white">{userName}</span>
-              <span className="block text-xs text-slate-400">
-                {roleLabel}
-                {links.length > 0 ? " · Settings" : ""}
-              </span>
+              <span className="block truncate text-xs text-slate-400">{roleLabel}</span>
             </span>
-            <span className="text-slate-400">{links.length > 0 ? <IconGear /> : <IconLogout />}</span>
+            <span className="text-slate-400" title={links.length > 0 ? "Settings" : "Sign out"}>
+              {links.length > 0 ? <IconGear /> : <IconLogout />}
+            </span>
           </>
         )}
       </button>

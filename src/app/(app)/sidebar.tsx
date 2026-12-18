@@ -50,7 +50,7 @@ export function SidebarFrame({
       <div
         data-sidebar={collapsed ? "closed" : "open"}
         className={
-          "group/sb min-h-screen transition-[padding] duration-200 " + (collapsed ? "lg:pl-[4.5rem]" : "lg:pl-[17rem]")
+          "group/sb min-h-screen transition-[padding] duration-200 " + (collapsed ? "lg:pl-[4.5rem]" : "lg:pl-[13rem]")
         }
       >
         {children}
