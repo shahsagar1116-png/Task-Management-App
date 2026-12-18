@@ -147,7 +147,7 @@ export default async function TasksPage({
             {f.view === "board" && <input type="hidden" name="view" value="board" />}
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="q">Search title</Label>
-              <Input id="q" name="q" defaultValue={f.q} placeholder="e.g. GSTR-3B or notice" />
+              <Input id="q" name="q" defaultValue={f.q} placeholder="e.g. GSTR-3B, notice or a GSTIN" />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="status">Status</Label>

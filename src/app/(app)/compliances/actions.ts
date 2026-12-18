@@ -137,18 +137,28 @@ export async function saveClientMappings(_prev: MappingFormState, formData: Form
   if (!UUID.test(clientId)) return { errors: ["Client not found."] };
 
   const supabase = await createClient();
-  const [{ data: types }, { data: existing }, { data: users }] = await Promise.all([
+  const [{ data: types }, { data: existing }, { data: users }, { data: client }] = await Promise.all([
     supabase.from("compliance_types").select(COMPLIANCE_TYPE_COLUMNS).eq("is_deleted", false).returns<ComplianceType[]>(),
     supabase
       .from("client_compliances")
-      .select("id, compliance_type_id, assigned_to, start_period, end_period, active")
+      .select("id, compliance_type_id, assigned_to, start_period, end_period, active, gstins")
       .eq("client_id", clientId)
       .eq("is_deleted", false)
       .returns<
-        { id: string; compliance_type_id: string; assigned_to: string | null; start_period: string | null; end_period: string | null; active: boolean }[]
+        {
+          id: string;
+          compliance_type_id: string;
+          assigned_to: string | null;
+          start_period: string | null;
+          end_period: string | null;
+          active: boolean;
+          gstins: string[];
+        }[]
       >(),
     supabase.from("users").select("id").eq("is_deleted", false).returns<{ id: string }[]>(),
+    supabase.from("clients").select("gstins").eq("id", clientId).maybeSingle<{ gstins: string[] }>(),
   ]);
+  const clientGstins = client?.gstins ?? [];
   const userIds = new Set((users ?? []).map((u) => u.id));
   const byType = new Map((existing ?? []).map((m) => [m.compliance_type_id, m]));
 
@@ -170,18 +180,31 @@ export async function saveClientMappings(_prev: MappingFormState, formData: Form
       errors.push(err);
       continue;
     }
+    // GSTINs: asked only for GST returns of a client with more than one;
+    // left out, the database fills in every GSTIN that fits.
+    let gstins: string[] | undefined;
+    if (t.category === "GST" && clientGstins.length > 1) {
+      const picked = formData.getAll(`gstin_${t.id}`).map(String);
+      gstins = clientGstins.filter((g) => picked.includes(g));
+      if (!gstins.length) {
+        errors.push(`${t.name}: tick at least one GSTIN, or untick the compliance.`);
+        continue;
+      }
+    }
     const row = {
       assigned_to: staff && userIds.has(staff) ? staff : null,
       start_period: start,
       end_period: end || null,
       active: true,
+      ...(gstins ? { gstins } : {}),
     };
     if (
       cur &&
       cur.active &&
       cur.assigned_to === row.assigned_to &&
       cur.start_period === row.start_period &&
-      cur.end_period === row.end_period
+      cur.end_period === row.end_period &&
+      (!gstins || gstins.join() === cur.gstins.join())
     )
       continue;
     writes.push(cur ? { id: cur.id, row } : { row: { ...row, client_id: clientId, compliance_type_id: t.id, firm_id: session.user.firm_id } });

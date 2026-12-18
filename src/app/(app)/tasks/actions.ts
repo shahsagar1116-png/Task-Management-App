@@ -12,10 +12,12 @@ import {
   isTaskStatus,
   taskDbError,
   taskTitle,
+  addDays,
   EDITABLE_FIELDS,
   type EditableField,
   type TaskStatus,
 } from "@/lib/tasks";
+import { gstDueShift, gstinTitleSuffix, type GstinInfo } from "@/lib/gst";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -30,6 +32,7 @@ export type TaskInput = {
   client_id?: string;
   compliance_type_id?: string;
   period_label?: string;
+  gstin?: string;
   title?: string;
   assigned_to?: string;
   reviewer_id?: string;
@@ -40,7 +43,7 @@ export type TaskInput = {
 export type CreateState = { errors?: string[]; values?: TaskInput };
 
 const INPUT_FIELDS: (keyof TaskInput)[] = [
-  "client_id", "compliance_type_id", "period_label", "title", "assigned_to", "reviewer_id", "due_date", "priority", "remarks",
+  "client_id", "compliance_type_id", "period_label", "gstin", "title", "assigned_to", "reviewer_id", "due_date", "priority", "remarks",
 ];
 
 export async function createTask(_prev: CreateState, fd: FormData): Promise<CreateState> {
@@ -84,8 +87,28 @@ export async function createTask(_prev: CreateState, fd: FormData): Promise<Crea
     period = v.period_label;
   }
 
+  // GST return: which GSTIN (asked when the client has more than one).
+  let gstin: string | null = null;
+  let clientGstins: string[] = [];
+  let gstinInfo: GstinInfo = {};
+  if (type?.category === "GST" && UUID.test(v.client_id ?? "")) {
+    const { data: c } = await supabase
+      .from("clients")
+      .select("gstins, gstin_info")
+      .eq("id", v.client_id!)
+      .maybeSingle<{ gstins: string[]; gstin_info: GstinInfo }>();
+    clientGstins = c?.gstins ?? [];
+    gstinInfo = c?.gstin_info ?? {};
+    const wanted = (v.gstin ?? "").trim().toUpperCase();
+    if (clientGstins.length === 1) gstin = clientGstins[0];
+    else if (clientGstins.length > 1) {
+      if (clientGstins.includes(wanted)) gstin = wanted;
+      else errors.push("Choose the GSTIN this return is for.");
+    }
+  }
+
   let title = v.title ?? "";
-  if (!title && type && period) title = taskTitle(type.name, period);
+  if (!title && type && period) title = taskTitle(type.name, period) + gstinTitleSuffix(gstin, clientGstins, gstinInfo);
   if (!title) errors.push("Enter a title for the task.");
   if (errors.length) return { errors, values: v };
 
@@ -99,7 +122,7 @@ export async function createTask(_prev: CreateState, fd: FormData): Promise<Crea
       .eq("period_label", period)
       .eq("is_deleted", false)
       .maybeSingle<{ due_date: string; extended_due_date: string | null }>();
-    due = data ? (data.extended_due_date ?? data.due_date) : null;
+    due = data ? addDays(data.extended_due_date ?? data.due_date, gstDueShift(type.code, gstin)) : null;
   }
 
   const { data, error } = await supabase
@@ -109,6 +132,7 @@ export async function createTask(_prev: CreateState, fd: FormData): Promise<Crea
       client_id: v.client_id,
       compliance_type_id: type?.id ?? null,
       period_label: period,
+      gstin,
       title,
       assigned_to: v.assigned_to || null,
       reviewer_id: v.reviewer_id || null,

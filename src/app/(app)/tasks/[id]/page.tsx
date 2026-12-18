@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { complianceForMessage, gstinName, type GstinInfo } from "@/lib/gst";
 import { notFound } from "next/navigation";
 import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -49,6 +50,7 @@ type Task = {
   assigned_to: string | null;
   reviewer_id: string | null;
   client_id: string | null;
+  gstin: string | null;
   source: "recurring" | "manual";
   next_follow_up_on: string | null;
   status_reason: string | null;
@@ -62,6 +64,8 @@ type Task = {
     email: string | null;
     mobile: string | null;
     whatsapp_number: string | null;
+    gstins: string[];
+    gstin_info: GstinInfo;
   } | null;
   compliance_types: { name: string; requires_ack: boolean } | null;
 };
@@ -115,7 +119,7 @@ export default async function TaskPage({
   const taskP = supabase
     .from("tasks")
     .select(
-      "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, remarks, assigned_to, reviewer_id, client_id, source, next_follow_up_on, status_reason, status_changed_at, is_deleted, created_at, clients(name, client_code, contact_person, email, mobile, whatsapp_number), compliance_types(name, requires_ack)",
+      "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, remarks, assigned_to, reviewer_id, client_id, gstin, source, next_follow_up_on, status_reason, status_changed_at, is_deleted, created_at, clients(name, client_code, contact_person, email, mobile, whatsapp_number, gstins, gstin_info), compliance_types(name, requires_ack)",
     )
     .eq("id", id)
     .maybeSingle<Task>();
@@ -174,8 +178,9 @@ export default async function TaskPage({
   const messageData: MessageData = {
     client_name: t.clients?.name ?? "",
     contact_person: t.clients?.contact_person,
-    compliance: t.compliance_types?.name ?? null,
+    compliance: complianceForMessage(t.compliance_types?.name ?? null, t.gstin, t.clients?.gstins ?? []),
     period: t.period_label,
+    gstin: t.gstin,
     due_date: t.due_date,
     documents: pendingDocs,
     task_title: t.title,
@@ -260,6 +265,19 @@ export default async function TaskPage({
     ["Client", t.client_id ? <Link key="c" href={`/clients/${t.client_id}`} className="text-primary hover:underline">{t.clients?.name}</Link> : "—"],
     ["Compliance", t.compliance_types?.name ?? "Other work"],
     ["Period", t.period_label ?? "—"],
+    ...(t.gstin
+      ? [
+          [
+            "GSTIN",
+            <span key="g">
+              <span className="font-mono">{t.gstin}</span>
+              {gstinName(t.gstin, t.clients?.gstin_info) !== t.gstin && (
+                <span className="ml-1.5 text-xs text-muted-foreground">{gstinName(t.gstin, t.clients?.gstin_info)}</span>
+              )}
+            </span>,
+          ] as [string, React.ReactNode],
+        ]
+      : []),
     [
       "Due date",
       edit(!dueLocked, "due_date", "Due date", { kind: "date", value: t.due_date ?? "" }, <DueDate due={t.due_date} status={t.status} today={today} />),

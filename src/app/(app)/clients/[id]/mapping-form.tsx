@@ -16,6 +16,8 @@ export type MappingRow = {
   start: string;
   end: string;
   periods: string[];
+  /** GST compliance of a client with more than one GSTIN: the ticked GSTINs. Otherwise null. */
+  gstins: string[] | null;
 };
 
 /** Partners and managers: tick the compliances that apply to this client (M1, M3). */
@@ -23,10 +25,12 @@ export function MappingForm({
   clientId,
   rows,
   staff,
+  gstins,
 }: {
   clientId: string;
   rows: MappingRow[];
   staff: { id: string; name: string }[];
+  gstins: { gstin: string; name: string }[];
 }) {
   const [state, action, pending] = useActionState<MappingFormState & { n?: number }, FormData>(
     async (prev, fd) => ({ ...(await saveClientMappings(prev, fd)), n: (prev.n ?? 0) + 1 }),
@@ -52,6 +56,7 @@ export function MappingForm({
       <p className="text-sm text-muted-foreground">
         Tick each compliance that applies to this client, choose who does it and the first period. Tasks are
         created from the start period onwards (and stop after the end period, if one is set).
+        {gstins.length > 1 && " For GST returns, tick the GSTINs it applies to: each GSTIN gets its own task."}
       </p>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[760px] text-left text-sm">
@@ -73,6 +78,22 @@ export function MappingForm({
                 </td>
                 <td className="py-2 pr-4">
                   {r.name} <span className="text-xs text-muted-foreground">{r.category}</span>
+                  {r.gstins && (
+                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                      {gstins.map((g) => (
+                        <label key={g.gstin} className="flex items-center gap-1 text-xs text-muted-foreground" title={g.gstin}>
+                          <input
+                            type="checkbox"
+                            name={`gstin_${r.typeId}`}
+                            value={g.gstin}
+                            defaultChecked={r.gstins!.includes(g.gstin)}
+                            className="size-3.5"
+                          />
+                          {g.name === g.gstin ? <span className="font-mono">{g.gstin}</span> : g.name}
+                        </label>
+                      ))}
+                    </div>
+                  )}
                 </td>
                 <td className="py-2 pr-4 capitalize">{r.frequency}</td>
                 <td className="py-2 pr-4">

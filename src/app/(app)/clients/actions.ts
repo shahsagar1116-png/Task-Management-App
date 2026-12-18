@@ -6,12 +6,13 @@ import { createClient } from "@/lib/supabase/server";
 import { getSession, can } from "@/lib/session";
 import type { Permission } from "@/lib/permissions";
 import { checkClient, clientDbError, nextClientCode, type ClientInput } from "@/lib/clients";
+import { cleanGstinInfo } from "@/lib/gst";
 import { firmCodeFormat, firmStaff } from "./query";
 
 export type FormState = { errors?: string[]; warnings?: string[]; values?: ClientInput };
 
 const FIELDS: (keyof ClientInput)[] = [
-  "client_code", "name", "type", "pan", "gstins", "tan", "cin_llpin", "contact_person",
+  "client_code", "name", "type", "pan", "gstins", "gstin_info", "tan", "cin_llpin", "contact_person",
   "mobile", "whatsapp_number", "email", "group_name", "staff", "remarks", "active",
 ];
 
@@ -33,8 +34,9 @@ export async function saveClient(_prev: FormState, formData: FormData): Promise<
   if (!session) return { errors: ["Your role is not allowed to add or edit clients."], values };
 
   const staff = await firmStaff();
-  const { record, errors, warnings } = checkClient(values, staff);
+  const { record: checked, errors, warnings } = checkClient(values, staff);
   if (errors.length) return { errors, values };
+  const record = { ...checked, gstin_info: cleanGstinInfo(values.gstin_info, checked.gstins) };
   if (warnings.length && !warningsSeen) return { warnings, values };
 
   const supabase = await createClient();

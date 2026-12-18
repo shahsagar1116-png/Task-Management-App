@@ -12,6 +12,7 @@ import {
   type TaskStatus,
 } from "@/lib/tasks";
 import type { Session } from "@/lib/session";
+import type { GstinInfo } from "@/lib/gst";
 import { can } from "@/lib/session";
 
 export type TaskFilters = {
@@ -45,6 +46,7 @@ export type TaskRow = {
   reviewer_id: string | null;
   client_id: string | null;
   compliance_type_id: string | null;
+  gstin: string | null;
   source: "recurring" | "manual";
   next_follow_up_on: string | null;
   status_changed_at: string | null;
@@ -53,7 +55,7 @@ export type TaskRow = {
 };
 
 export const TASK_LIST_COLUMNS =
-  "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, assigned_to, reviewer_id, client_id, compliance_type_id, source, next_follow_up_on, status_changed_at, is_deleted, clients(name, client_code)";
+  "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, assigned_to, reviewer_id, client_id, compliance_type_id, gstin, source, next_follow_up_on, status_changed_at, is_deleted, clients(name, client_code)";
 
 export const PAGE_SIZE = 100;
 export const DUE_FILTERS = ["overdue", "week", "soon", "followup", "done", "review", "stuck"] as const;
@@ -145,7 +147,12 @@ export async function findTasks(f: TaskFilters, opts: { all?: boolean; limit?: n
       if (f.due === "soon") q = q.gte("due_date", today).lte("due_date", addDays(today, 3));
     }
     if (f.q) {
-      for (const w of f.q.replace(/[%_*\\(),]/g, " ").split(/\s+/).filter(Boolean)) q = q.ilike("title", `%${w}%`);
+      // Every word in the title, or the text in the GSTIN.
+      const words = f.q.replace(/[%_*\\(),.:"]/g, " ").split(/\s+/).filter(Boolean);
+      if (words.length) {
+        const title = words.map((w) => `title.ilike.*${w}*`).join(",");
+        q = q.or(`and(${title}),gstin.ilike.*${words.join("")}*`);
+      }
     }
     return q.order("due_date", { ascending: true, nullsFirst: false }).order("title").order("id");
   };
@@ -168,16 +175,18 @@ export async function findTasks(f: TaskFilters, opts: { all?: boolean; limit?: n
 }
 
 /** Active, not deleted clients for pick lists. */
-export async function clientOptions() {
+export async function clientOptions(opts: { gstins?: boolean } = {}) {
   const supabase = await createClient();
   const { data } = await supabase
     .from("clients")
-    .select("id, name, client_code, default_staff_id")
+    .select(opts.gstins ? "id, name, client_code, default_staff_id, gstins, gstin_info" : "id, name, client_code, default_staff_id")
     .eq("is_deleted", false)
     .eq("active", true)
     .order("name")
     .limit(5000)
-    .returns<{ id: string; name: string; client_code: string | null; default_staff_id: string | null }[]>();
+    .returns<
+      { id: string; name: string; client_code: string | null; default_staff_id: string | null; gstins?: string[]; gstin_info?: GstinInfo }[]
+    >();
   return data ?? [];
 }
 

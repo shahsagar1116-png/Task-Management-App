@@ -1,4 +1,5 @@
 import "server-only";
+import { complianceForMessage } from "@/lib/gst";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { emailConfigured, sendEmail } from "@/lib/email";
 import { FALLBACK_TEMPLATE, isEmail, renderTemplate, type Template } from "@/lib/followups";
@@ -18,7 +19,8 @@ type TaskRow = {
   period_label: string | null;
   due_date: string | null;
   client_id: string;
-  clients: { name: string; contact_person: string | null; email: string | null } | null;
+  gstin: string | null;
+  clients: { name: string; contact_person: string | null; email: string | null; gstins: string[] } | null;
   compliance_types: { name: string } | null;
   firms: { name: string; email: string | null } | null;
 };
@@ -50,7 +52,7 @@ export async function sendAutoReminders(
   for (const row of due.slice(0, MAX_PER_RUN)) {
     const { data: t } = await supabase
       .from("tasks")
-      .select("id, title, period_label, due_date, client_id, clients(name, contact_person, email), compliance_types(name), firms(name, email)")
+      .select("id, title, period_label, due_date, client_id, gstin, clients(name, contact_person, email, gstins), compliance_types(name), firms(name, email)")
       .eq("id", row.task_id)
       .maybeSingle<TaskRow>();
     const to = t?.clients?.email?.trim();
@@ -69,8 +71,9 @@ export async function sendAutoReminders(
     const data = {
       client_name: t.clients?.name ?? "",
       contact_person: t.clients?.contact_person,
-      compliance: t.compliance_types?.name ?? null,
+      compliance: complianceForMessage(t.compliance_types?.name ?? null, t.gstin, t.clients?.gstins ?? []),
       period: t.period_label,
+      gstin: t.gstin,
       due_date: t.due_date,
       documents: (docs ?? []).map((d) => d.document_name),
       task_title: t.title,

@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { CLIENT_TYPES, CLIENT_TYPE_LABELS, type ClientInput } from "@/lib/clients";
+import { GST_SCHEMES, GST_SCHEME_LABELS, GSTIN_LABEL_MAX, cleanGstinInfo, gstState, type GstScheme } from "@/lib/gst";
 import { saveClient, type FormState } from "./actions";
 
 type Props = {
@@ -93,15 +94,7 @@ export function ClientForm({ id, initial, staff, groups, nextCode }: Props) {
           <Input name="cin_llpin" defaultValue={v.cin_llpin} maxLength={21} className={`${field} uppercase`} />
         </Field>
         <div className="sm:col-span-2 lg:col-span-3">
-          <Field label="GSTIN" hint="One per line if the client has more than one.">
-            <textarea
-              name="gstins"
-              defaultValue={v.gstins}
-              rows={2}
-              placeholder="24ABCPS1234K1ZS"
-              className={`${textareaClass} ${field} font-mono uppercase`}
-            />
-          </Field>
+          <GstinFields gstins={v.gstins ?? ""} info={v.gstin_info ?? ""} />
         </div>
         <Field label="Contact person">
           <Input name="contact_person" defaultValue={v.contact_person} className={field} />
@@ -153,5 +146,107 @@ export function ClientForm({ id, initial, staff, groups, nextCode }: Props) {
         </Link>
       </div>
     </form>
+  );
+}
+
+type GstinRow = { key: number; gstin: string; label: string; scheme: GstScheme | "" };
+
+/**
+ * One line per GSTIN: the number, a short name (shown in task titles when the
+ * client has more than one) and Monthly / QRMP (decides which GST returns are
+ * ticked for it by default). Sent as two hidden fields: gstins and gstin_info.
+ */
+function GstinFields({ gstins, info }: { gstins: string; info: string }) {
+  const [rows, setRows] = useState<GstinRow[]>(() => {
+    const list = gstins
+      .split(/[,;/\n]+/)
+      .map((g) => g.replace(/\s+/g, "").toUpperCase())
+      .filter(Boolean);
+    const details = cleanGstinInfo(info, list);
+    const out = list.map((g, i) => ({ key: i, gstin: g, label: details[g]?.label ?? "", scheme: details[g]?.scheme ?? ("" as const) }));
+    return out.length ? out : [{ key: 0, gstin: "", label: "", scheme: "" }];
+  });
+  const update = (key: number, patch: Partial<GstinRow>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  const filled = rows.map((r) => ({ ...r, gstin: r.gstin.replace(/\s+/g, "").toUpperCase() })).filter((r) => r.gstin);
+  const infoJson = JSON.stringify(
+    Object.fromEntries(filled.map((r) => [r.gstin, { label: r.label.trim() || undefined, scheme: r.scheme || undefined }])),
+  );
+  const small = "h-9 font-normal";
+
+  return (
+    <div className="flex flex-col gap-2">
+      <input type="hidden" name="gstins" value={filled.map((r) => r.gstin).join("\n")} />
+      <input type="hidden" name="gstin_info" value={infoJson} />
+      <div className="text-sm font-medium">GSTIN</div>
+      <div className="hidden gap-2 text-xs text-muted-foreground lg:grid lg:grid-cols-[minmax(10rem,15rem)_minmax(8rem,1fr)_minmax(9rem,11rem)_auto]">
+        <span>GSTIN</span>
+        <span>Short name (optional), e.g. Mumbai branch</span>
+        <span>Files GST returns</span>
+        <span />
+      </div>
+      {rows.map((r) => {
+        const state = r.gstin.length >= 2 ? gstState(r.gstin.toUpperCase()) : null;
+        return (
+          <div key={r.key} className="grid gap-2 rounded-lg border p-2 sm:grid-cols-2 lg:items-start lg:border-0 lg:p-0 lg:grid-cols-[minmax(10rem,15rem)_minmax(8rem,1fr)_minmax(9rem,11rem)_auto]">
+            <div>
+              <Input
+                value={r.gstin}
+                onChange={(e) => update(r.key, { gstin: e.target.value })}
+                maxLength={15}
+                placeholder="24ABCPS1234K1ZS"
+                aria-label="GSTIN"
+                className={`${small} font-mono uppercase`}
+              />
+              {state && <p className="mt-0.5 text-xs text-muted-foreground">{state}</p>}
+            </div>
+            <Input
+              value={r.label}
+              onChange={(e) => update(r.key, { label: e.target.value })}
+              maxLength={GSTIN_LABEL_MAX}
+              placeholder="Short name (optional)"
+              aria-label="Short name for this GSTIN"
+              className={small}
+            />
+            <Select
+              value={r.scheme}
+              onChange={(e) => update(r.key, { scheme: e.target.value as GstScheme | "" })}
+              aria-label="Monthly or QRMP"
+              className={small}
+            >
+              <option value="">Not set</option>
+              {GST_SCHEMES.map((s) => (
+                <option key={s} value={s}>
+                  {GST_SCHEME_LABELS[s]}
+                </option>
+              ))}
+            </Select>
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-9 justify-self-start px-2 text-xs"
+              onClick={() =>
+                setRows((rs) => (rs.length > 1 ? rs.filter((x) => x.key !== r.key) : [{ key: r.key + 1, gstin: "", label: "", scheme: "" }]))
+              }
+            >
+              Remove
+            </Button>
+          </div>
+        );
+      })}
+      <div>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-8 text-xs"
+          onClick={() => setRows((rs) => [...rs, { key: Math.max(0, ...rs.map((x) => x.key)) + 1, gstin: "", label: "", scheme: "" }])}
+        >
+          + Add GSTIN
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        A client with more than one GSTIN gets a separate GST task for each one. Monthly or QRMP decides which GST returns are
+        ticked for each GSTIN by default.
+      </p>
+    </div>
   );
 }

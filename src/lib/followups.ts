@@ -25,6 +25,7 @@ export const TEMPLATE_FIELDS: { key: string; meaning: string }[] = [
   { key: "contact_person", meaning: "Contact person (or the client name if blank)" },
   { key: "compliance", meaning: "Compliance, e.g. GSTR-3B (monthly)" },
   { key: "period", meaning: "Period, e.g. Nov-2026" },
+  { key: "gstin", meaning: "GSTIN of a GST task (blank for other work)" },
   { key: "due_date", meaning: "Due date, e.g. 20-12-2026" },
   { key: "documents", meaning: "Pending documents, one per line" },
   { key: "task_title", meaning: "Task title" },
@@ -36,6 +37,7 @@ export type MessageData = {
   contact_person?: string | null;
   compliance?: string | null;
   period?: string | null;
+  gstin?: string | null;
   due_date?: string | null; // YYYY-MM-DD
   documents: string[]; // pending documents
   task_title?: string | null;
@@ -71,6 +73,7 @@ export function renderTemplate(text: string, data: MessageData, language: Langua
     contact_person: data.contact_person?.trim() || data.client_name,
     compliance: data.compliance ?? "",
     period: data.period ?? "",
+    gstin: data.gstin ?? "",
     due_date: ddmmyyyy(data.due_date),
     documents: documentsList(data.documents, language),
     task_title: data.task_title ?? "",
