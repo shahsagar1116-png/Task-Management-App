@@ -51,6 +51,10 @@ export type ClientInput = {
   gstins?: string;
   /** Form only: name and Monthly / QRMP per GSTIN, as JSON (see cleanGstinInfo in gst.ts). */
   gstin_info?: string;
+  /** Excel only: short names, one per GSTIN in the same order, separated by commas. */
+  gstin_names?: string;
+  /** Excel only: Monthly or QRMP, one per GSTIN in the same order, separated by commas. */
+  gstin_schemes?: string;
   tan?: string;
   cin_llpin?: string;
   contact_person?: string;
@@ -70,6 +74,7 @@ export type ClientRecord = {
   type: ClientType | null;
   pan: string | null;
   gstins: string[];
+  gstin_info: GstinInfo;
   tan: string | null;
   cin_llpin: string | null;
   contact_person: string | null;
@@ -100,6 +105,8 @@ export const EXCEL_COLUMNS: { key: keyof ClientInput; header: string; width: num
   { key: "type", header: "Type", width: 12, note: "Individual, HUF, Firm, LLP, Company or Trust. Left blank, the app reads it from the PAN." },
   { key: "pan", header: "PAN", width: 13, note: "10 characters, e.g. ABCPS1234K." },
   { key: "gstins", header: "GSTIN", width: 40, note: "15 characters. For more than one, separate with commas." },
+  { key: "gstin_names", header: "GSTIN short names", width: 28, note: "Optional. One name per GSTIN, in the same order, separated by commas, e.g. Ahmedabad, Mumbai branch. Leave a gap for a GSTIN with no name: Ahmedabad, , Delhi." },
+  { key: "gstin_schemes", header: "GST filing", width: 18, note: "Optional. Monthly or QRMP for each GSTIN, in the same order, separated by commas, e.g. Monthly, QRMP." },
   { key: "tan", header: "TAN", width: 13, note: "10 characters, e.g. AHMS12345B." },
   { key: "cin_llpin", header: "CIN / LLPIN", width: 24, note: "CIN (21 characters) for companies, LLPIN (e.g. AAB-1234) for LLPs." },
   { key: "contact_person", header: "Contact person", width: 22, note: "" },
@@ -129,6 +136,16 @@ const HEADER_ALIASES: Record<string, keyof ClientInput> = {
   gstno: "gstins",
   gstnumber: "gstins",
   gstinnumber: "gstins",
+  gstinnames: "gstin_names",
+  gstinname: "gstin_names",
+  gstinshortname: "gstin_names",
+  branchname: "gstin_names",
+  branches: "gstin_names",
+  gstfiling: "gstin_schemes",
+  gstscheme: "gstin_schemes",
+  filingtype: "gstin_schemes",
+  returntype: "gstin_schemes",
+  qrmp: "gstin_schemes",
   tanno: "tan",
   cin: "cin_llpin",
   llpin: "cin_llpin",
@@ -276,6 +293,28 @@ export function checkClient(input: ClientInput, staffList: StaffRef[]): CheckRes
     }
   }
 
+  // Short names and Monthly / QRMP, one per GSTIN in the same order (Excel).
+  const gstin_info: GstinInfo = {};
+  const listCells = (text: string | undefined) => {
+    const parts = (text ?? "").split(/[,;\n]/).map((x) => x.trim());
+    while (parts.length && !parts[parts.length - 1]) parts.pop();
+    return parts;
+  };
+  const names = listCells(input.gstin_names);
+  const schemes = listCells(input.gstin_schemes);
+  if (names.length > gstins.length) errors.push(`There are ${names.length} GSTIN short names but ${gstins.length} GSTIN(s). Give one name per GSTIN, in the same order.`);
+  if (schemes.length > gstins.length) errors.push(`There are ${schemes.length} GST filing entries but ${gstins.length} GSTIN(s). Give Monthly or QRMP per GSTIN, in the same order.`);
+  gstins.forEach((g, i) => {
+    const label = names[i] ?? "";
+    const schemeText = (schemes[i] ?? "").toLowerCase().replace(/[^a-z]/g, "");
+    if (label.length > 40) errors.push(`GSTIN short name "${label}" is longer than 40 characters.`);
+    let scheme: "monthly" | "qrmp" | undefined;
+    if (["monthly", "month", "m"].includes(schemeText)) scheme = "monthly";
+    else if (["qrmp", "quarterly", "quarter", "q"].includes(schemeText)) scheme = "qrmp";
+    else if (schemeText) errors.push(`GST filing "${schemes[i]}" should be Monthly or QRMP.`);
+    if (label || scheme) gstin_info[g] = { ...(label ? { label } : {}), ...(scheme ? { scheme } : {}) };
+  });
+
   const typeText = clean(input.type);
   let type: ClientType | null = null;
   const panType = pan && isValidPan(pan) ? PAN_HOLDER[pan[3]] ?? null : null;
@@ -335,6 +374,7 @@ export function checkClient(input: ClientInput, staffList: StaffRef[]): CheckRes
       type,
       pan,
       gstins,
+      gstin_info,
       tan,
       cin_llpin,
       contact_person: clean(input.contact_person) || null,
