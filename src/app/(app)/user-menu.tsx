@@ -13,6 +13,7 @@ import {
   IconTemplate,
   IconUsers,
 } from "@/components/ui/icons";
+import { useSidebar } from "./sidebar";
 
 const ICONS: Record<string, React.ReactNode> = {
   "/compliances": <IconCompliance />,
@@ -38,6 +39,7 @@ export function UserMenu({
   links: { href: string; label: string }[];
 }) {
   const path = usePathname();
+  const narrow = useSidebar().collapsed;
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const onSettingsPage = links.some((l) => isActive(path, l.href));
@@ -61,10 +63,18 @@ export function UserMenu({
   return (
     <div ref={box} className="relative m-3">
       {open && (
-        <div className="absolute inset-x-0 bottom-full mb-2 overflow-hidden rounded-2xl bg-[#161c33] p-1.5 shadow-2xl shadow-black/40 ring-1 ring-white/10">
+        <div
+          className={
+            "absolute bottom-full z-40 mb-2 overflow-hidden rounded-2xl " +
+            (narrow ? "left-0 w-60 " : "inset-x-0 ") +
+            "bg-[#161c33] p-1.5 shadow-2xl shadow-black/40 ring-1 ring-white/10"
+          }
+        >
           {links.length > 0 && (
             <>
-              <p className="px-3 pb-1 pt-2 text-[0.66rem] font-semibold uppercase tracking-[0.14em] text-slate-500">Settings</p>
+              <p className="px-3 pb-1 pt-2 text-[0.66rem] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                Settings
+              </p>
               {links.map((l) => (
                 <Link
                   key={l.href}
@@ -99,24 +109,29 @@ export function UserMenu({
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="menu"
+        aria-label={narrow ? `${userName}, ${roleLabel}${links.length > 0 ? ", settings" : ""}` : undefined}
+        title={narrow ? `${userName} · ${roleLabel}` : undefined}
         className={
-          "flex w-full items-center gap-3 rounded-2xl p-3 text-left ring-1 transition-colors " +
+          "flex w-full items-center rounded-2xl text-left ring-1 transition-colors " +
+          (narrow ? "justify-center p-1.5 " : "gap-3 p-3 ") +
           (open || onSettingsPage
             ? "bg-white/[0.08] ring-indigo-400/30"
             : "bg-white/[0.04] ring-white/10 hover:bg-white/[0.07]")
         }
       >
         <Avatar name={userName} size="lg" className="ring-white/10" />
-        <span className="min-w-0 flex-1 leading-tight">
-          <span className="block truncate text-sm font-medium text-white">{userName}</span>
-          <span className="block text-xs text-slate-400">
-            {roleLabel}
-            {links.length > 0 ? " · Settings" : ""}
-          </span>
-        </span>
-        <span className="text-slate-400">
-          {links.length > 0 ? <IconGear /> : <IconLogout />}
-        </span>
+        {!narrow && (
+          <>
+            <span className="min-w-0 flex-1 leading-tight">
+              <span className="block truncate text-sm font-medium text-white">{userName}</span>
+              <span className="block text-xs text-slate-400">
+                {roleLabel}
+                {links.length > 0 ? " · Settings" : ""}
+              </span>
+            </span>
+            <span className="text-slate-400">{links.length > 0 ? <IconGear /> : <IconLogout />}</span>
+          </>
+        )}
       </button>
     </div>
   );

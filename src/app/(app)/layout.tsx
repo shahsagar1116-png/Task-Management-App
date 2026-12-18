@@ -1,10 +1,13 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { can, requireSession } from "@/lib/session";
 import { ROLE_LABELS } from "@/lib/roles";
 import { todayIst } from "@/lib/compliance";
 import { NavLink } from "./nav-link";
 import { MobileNav } from "./mobile-nav";
 import { UserMenu } from "./user-menu";
+import { SidebarFrame, SidebarToggle } from "./sidebar";
+import { SIDEBAR_COOKIE } from "@/lib/sidebar";
 import { unreadNoticeCount } from "@/lib/notifications";
 import { Avatar } from "@/components/ui/avatar";
 import {
@@ -45,7 +48,8 @@ function longDate(iso: string) {
 }
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const [session, unread] = await Promise.all([requireSession(), unreadNoticeCount()]);
+  const [session, unread, cookieStore] = await Promise.all([requireSession(), unreadNoticeCount(), cookies()]);
+  const collapsed = cookieStore.get(SIDEBAR_COOKIE)?.value === "closed";
   const { user, firmName } = session;
   const isManager = can(session, "tasks_all");
 
@@ -78,24 +82,33 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const unreadText = unread > 99 ? "99+" : String(unread);
 
   return (
-    <div className="min-h-screen lg:pl-[17rem]">
-      {/* Left menu on desktop */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[17rem] flex-col overflow-hidden bg-[#0d1224] text-slate-300 lg:flex">
-        <div aria-hidden className="pointer-events-none absolute -left-20 -top-24 h-64 w-64 rounded-full bg-indigo-600/25 blur-3xl" />
-        <div aria-hidden className="pointer-events-none absolute -bottom-24 -right-16 h-64 w-64 rounded-full bg-violet-600/15 blur-3xl" />
-        <Link href="/dashboard" className="relative flex items-center gap-3 px-5 pb-6 pt-6">
+    <SidebarFrame initialCollapsed={collapsed}>
+      {/* Left menu on desktop; the round button on its edge makes it narrow (icons only) */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[17rem] flex-col bg-[#0d1224] text-slate-300 transition-[width] duration-200 group-data-[sidebar=closed]/sb:w-[4.5rem] lg:flex">
+        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="absolute -left-20 -top-24 h-64 w-64 rounded-full bg-indigo-600/25 blur-3xl" />
+          <div className="absolute -bottom-24 -right-16 h-64 w-64 rounded-full bg-violet-600/15 blur-3xl" />
+        </div>
+        <SidebarToggle />
+        <Link
+          href="/dashboard"
+          title={brand}
+          className="relative flex items-center gap-3 overflow-hidden px-5 pb-6 pt-6 group-data-[sidebar=closed]/sb:px-4"
+        >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-400 via-indigo-500 to-violet-600 text-xs font-bold tracking-wide text-white shadow-lg shadow-indigo-900/50 ring-1 ring-white/20">
             {initials(brand)}
           </span>
-          <span className="min-w-0 leading-tight">
+          <span className="min-w-0 leading-tight group-data-[sidebar=closed]/sb:hidden">
             <span className="block text-sm font-semibold text-white">{brand}</span>
             <span className="block text-xs text-slate-400">Compliance workspace</span>
           </span>
         </Link>
-        <nav className="relative flex flex-1 flex-col gap-7 overflow-y-auto px-3 py-1">
+        <nav className="relative flex flex-1 flex-col gap-7 overflow-y-auto overflow-x-hidden px-3 py-1">
           {groups.slice(0, 1).map((g) => (
             <div key={g.title} className="flex flex-col gap-1">
-              <p className="px-3 pb-1 text-[0.66rem] font-semibold uppercase tracking-[0.14em] text-slate-500">{g.title}</p>
+              <p className="px-3 pb-1 text-[0.66rem] font-semibold uppercase tracking-[0.14em] text-slate-500 group-data-[sidebar=closed]/sb:hidden">
+                {g.title}
+              </p>
               {g.links.map((l) => (
                 <NavLink key={l.href} href={l.href} label={l.label} icon={l.icon} dark />
               ))}
@@ -141,7 +154,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 pb-28 pt-5 sm:pt-7 lg:px-10 lg:pb-12 lg:pt-8">{children}</main>
+      <main className="mx-auto max-w-7xl px-4 group-data-[sidebar=closed]/sb:lg:max-w-[100rem] pb-28 pt-5 sm:pt-7 lg:px-10 lg:pb-12 lg:pt-8">{children}</main>
 
       {/* Bottom menu on phones and tablets */}
       <MobileNav
@@ -150,6 +163,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         userName={user.name}
         roleLabel={ROLE_LABELS[user.role]}
       />
-    </div>
+    </SidebarFrame>
   );
 }
