@@ -10,6 +10,7 @@ import {
   IconGear,
   IconLogout,
   IconSettings,
+  IconTag,
   IconTemplate,
   IconUsers,
 } from "@/components/ui/icons";
@@ -19,6 +20,7 @@ const ICONS: Record<string, React.ReactNode> = {
   "/compliances": <IconCompliance />,
   "/due-dates": <IconCalendar />,
   "/settings/templates": <IconTemplate />,
+  "/settings/tags": <IconTag />,
   "/settings/users": <IconUsers />,
   "/settings/firm": <IconSettings />,
 };

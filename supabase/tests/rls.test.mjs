@@ -458,6 +458,24 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   r = await as(M, `select public.set_client_tag(array['${TA}','${TB}']::uuid[], 'itr ONLY', false) n`); check("bulk remove ignores capitals", r.rows?.[0]?.n === 2, r);
   r = await as(M, `select tags from clients where id='${TA}'`); check("other tags kept", JSON.stringify(r.rows?.[0]?.tags) === JSON.stringify(["Family returns"]), r);
 }
+// tag list (Settings > Client tags)
+{
+  r = await as(M, `select tag, clients from public.client_tags() order by tag`);
+  check("list holds tags already on clients", JSON.stringify(r.rows?.map((x) => x.tag)) === JSON.stringify(["Family returns", "ITR only"]), r);
+  r = await as(M, `insert into client_tag_list (name) values ('NRI') returning firm_id`); check("manager adds a tag, firm filled", r.rows?.[0]?.firm_id === firmA, r);
+  r = await as(M, `insert into client_tag_list (name) values ('nri')`); check("no duplicate tag names", !!r.error, r);
+  r = await as(S, `insert into client_tag_list (name) values ('Staff tag')`); check("staff cannot add tags", !!r.error, r);
+  r = await as(O, `select count(*)::int n from client_tag_list`); check("other firm sees no tag list", r.rows?.[0]?.n === 0, r);
+  r = await as(M, `insert into clients (name, tags) values ('Tag C', '{"From Excel"}') returning id`);
+  r = await as(M, `select clients from public.client_tags() where tag='From Excel'`); check("new tag on a client joins the list", r.rows?.[0]?.clients === 1, r);
+  r = await as(M, `select clients from public.client_tags() where tag='NRI'`); check("tag with no clients listed with 0", r.rows?.[0]?.clients === 0, r);
+  const FR = (await as(M, `select id from client_tag_list where name='Family returns'`)).rows[0].id;
+  r = await as(S, `select public.rename_client_tag('${FR}', 'X')`); check("staff cannot rename tags", !!r.error, r);
+  r = await as(M, `select public.rename_client_tag('${FR}', 'Shah family') n`); check("rename changes clients", r.rows?.[0]?.n === 1, r);
+  r = await as(M, `select count(*)::int n from clients where tags @> '{"Shah family"}'`); check("client carries renamed tag", r.rows?.[0]?.n === 1, r);
+  r = await as(M, `select public.remove_client_tag('${FR}') n`); check("remove takes tag off clients", r.rows?.[0]?.n === 1, r);
+  r = await as(M, `select count(*)::int n from public.client_tags() where tag='Shah family'`); check("removed tag gone from list", r.rows?.[0]?.n === 0, r);
+}
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);
 r = await as(S2, `select count(*)::int n from users`); check("inactive user sees nothing", r.rows?.[0].n === 0, r);

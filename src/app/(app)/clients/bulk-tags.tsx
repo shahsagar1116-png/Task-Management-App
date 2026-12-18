@@ -1,10 +1,10 @@
 "use client";
 
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
-import { TAG_MAX_LENGTH } from "@/lib/clients";
 import { bulkTag, type TagBulkState } from "./actions";
 
 /**
@@ -33,7 +33,7 @@ export function BulkTagForm({ firmTags, children }: { firmTags: string[]; childr
   useEffect(() => {
     if (!state.done) return;
     for (const b of Array.from(ref.current?.querySelectorAll<HTMLInputElement>('input[name="client"], input[data-all]') ?? [])) b.checked = false;
-    const tag = ref.current?.querySelector<HTMLInputElement>('input[name="tag"]');
+    const tag = ref.current?.querySelector<HTMLSelectElement>('select[name="tag"]');
     if (tag) tag.value = "";
     setCount(0);
   }, [state]);
@@ -67,26 +67,19 @@ export function BulkTagForm({ firmTags, children }: { firmTags: string[]; childr
           <span className="text-sm font-medium text-slate-800">
             {count} client{count === 1 ? "" : "s"} ticked
           </span>
-          <Input
-            name="tag"
-            list="firm-tags"
-            maxLength={TAG_MAX_LENGTH}
-            placeholder="Tag, e.g. ITR only"
-            aria-label="Tag to add or remove"
-            className="w-56"
-            onKeyDown={(e) => {
-              // Enter adds (the first button), as people expect.
-              if (e.key === "Enter") {
-                e.preventDefault();
-                ref.current?.querySelector<HTMLButtonElement>('button[value="add"]')?.click();
-              }
-            }}
-          />
-          <datalist id="firm-tags">
+          <Select name="tag" aria-label="Tag to add or remove" className="w-56" defaultValue="">
+            <option value="" disabled>
+              Choose a tag
+            </option>
             {firmTags.map((t) => (
-              <option key={t} value={t} />
+              <option key={t} value={t}>
+                {t}
+              </option>
             ))}
-          </datalist>
+          </Select>
+          <Link href="/settings/tags" className="text-xs text-muted-foreground underline">
+            Manage tags
+          </Link>
           <Button type="submit" name="mode" value="add" disabled={pending}>
             {pending ? "Saving…" : "Add tag"}
           </Button>

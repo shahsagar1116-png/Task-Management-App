@@ -8,13 +8,13 @@ import { Alert } from "@/components/ui/alert";
 import { CLIENT_TYPES, CLIENT_TYPE_LABELS, type ClientInput } from "@/lib/clients";
 import { GST_SCHEMES, GST_SCHEME_LABELS, GSTIN_LABEL_MAX, cleanGstinInfo, gstState, type GstScheme } from "@/lib/gst";
 import { saveClient, type FormState } from "./actions";
-import { TagInput } from "./tag-input";
+import { TagPicker } from "./tag-picker";
 
 type Props = {
   id?: string;
   initial: ClientInput;
   staff: { id: string; name: string }[];
-  /** Tags the firm already uses, offered as quick picks. */
+  /** The firm's tag list (Settings > Client tags). */
   firmTags: string[];
   nextCode?: string;
 };
@@ -122,14 +122,11 @@ export function ClientForm({ id, initial, staff, firmTags, nextCode }: Props) {
         </Field>
         <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-3">
           <div className="text-sm font-medium text-slate-700">Tags</div>
-          <TagInput
+          <TagPicker
             name="tags"
             initial={(v.tags ?? "").split("\n").map((t) => t.trim()).filter(Boolean)}
-            suggestions={firmTags}
+            options={firmTags}
           />
-          <p className="text-xs text-muted-foreground">
-            Short labels to find clients together, e.g. ITR only or Family returns. A client can have several.
-          </p>
         </div>
         <div className="sm:col-span-2 lg:col-span-3">
           <Field label="Remarks">
