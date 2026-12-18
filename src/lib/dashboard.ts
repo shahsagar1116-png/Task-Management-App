@@ -44,14 +44,19 @@ export type GridTask = {
   status: TaskStatus;
   due_date: string | null;
 };
-export type GridClient = { id: string; name: string; code: string | null };
+/**
+ * One grid row: a client, or one GSTIN of a client with more than one GSTIN
+ * (gstin set, label = the GSTIN's short name or the GSTIN itself).
+ */
+export type GridClient = { id: string; name: string; code: string | null; gstin?: string | null; gstinLabel?: string | null };
 export type GridCell = { taskId: string; status: TaskStatus; due: string | null; overdue: boolean } | null;
 export type GridRow = { client: GridClient; cells: GridCell[] };
 
 /**
- * Compliance-wise status grid (spec D2): one row per client, one column per
- * period of the financial year. Clients come from the mapping and from any
- * task of that compliance in the year, sorted by name.
+ * Compliance-wise status grid (spec D2): one row per client (per GSTIN for a
+ * client with more than one), one column per period of the financial year.
+ * Rows come from the mapping and from any task of that compliance in the year,
+ * sorted by name.
  */
 export function buildGrid(opts: {
   /** Period labels of the year, in order (periodsForFy). */
@@ -61,20 +66,27 @@ export function buildGrid(opts: {
   today: string;
 }): { periods: string[]; rows: GridRow[] } {
   const { periods } = opts;
+  const rowKey = (c: GridClient) => `${c.id}|${c.gstin ?? ""}`;
   const byClient = new Map<string, GridClient>();
-  for (const c of opts.clients) byClient.set(c.id, c);
+  for (const c of opts.clients) byClient.set(rowKey(c), c);
   const cell = new Map<string, GridTask>();
   for (const t of opts.tasks) {
     if (!periods.includes(t.period_label)) continue;
-    if (!byClient.has(t.client_id)) byClient.set(t.client_id, t.client);
-    cell.set(`${t.client_id}|${t.period_label}`, t);
+    const key = rowKey(t.client);
+    if (!byClient.has(key)) byClient.set(key, t.client);
+    cell.set(`${key}|${t.period_label}`, t);
   }
   const rows = [...byClient.values()]
-    .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }))
+    .sort(
+      (a, b) =>
+        a.name.localeCompare(b.name, "en", { sensitivity: "base" }) ||
+        a.id.localeCompare(b.id) ||
+        (a.gstinLabel ?? a.gstin ?? "").localeCompare(b.gstinLabel ?? b.gstin ?? "", "en", { sensitivity: "base" }),
+    )
     .map((client) => ({
       client,
       cells: periods.map((p) => {
-        const t = cell.get(`${client.id}|${p}`);
+        const t = cell.get(`${rowKey(client)}|${p}`);
         if (!t) return null;
         return {
           taskId: t.id,

@@ -153,8 +153,9 @@ export function taskTitle(complianceName: string, periodLabel: string): string {
 
 /** Turns a database error into a sentence for the screen. */
 export function taskDbError(message: string): string {
-  if (/tasks_client_compliance_period_uniq|duplicate key/i.test(message))
-    return "This client already has a task for this compliance and period.";
+  if (/tasks_client_compliance_period(_gstin)?_uniq|duplicate key/i.test(message))
+    return "This client already has a task for this compliance and period (and GSTIN).";
+  if (/is not one of this client's GSTINs/.test(message)) return "That GSTIN is not one of this client's GSTINs.";
   const m = /cannot move from (\w+) to (\w+)/.exec(message);
   if (m && isTaskStatus(m[1]) && isTaskStatus(m[2]))
     return `A task cannot move from “${TASK_STATUS_LABELS[m[1]]}” to “${TASK_STATUS_LABELS[m[2]]}”.`;

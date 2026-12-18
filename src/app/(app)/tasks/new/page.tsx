@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { listComplianceTypes } from "@/lib/compliance-db";
 import { defaultStartPeriod, periodOptions } from "@/lib/compliance";
 import { clientOptions, userOptions } from "../query";
+import { gstinName } from "@/lib/gst";
 import { TaskForm } from "./task-form";
 
 export const metadata = { title: "New task" };
@@ -12,7 +13,7 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
   const session = await requireSession();
   const { client } = await searchParams;
   const supabase = await createClient();
-  const [clients, users, { types }] = await Promise.all([clientOptions(), userOptions(), listComplianceTypes(supabase)]);
+  const [clients, users, { types }] = await Promise.all([clientOptions({ gstins: true }), userOptions(), listComplianceTypes(supabase)]);
   const active = users.filter((u) => u.active);
 
   return (
@@ -28,10 +29,16 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
       </div>
       <TaskForm
         canAssign={can(session, "tasks_assign")}
-        clients={clients.map((c) => ({ id: c.id, label: c.client_code ? `${c.name} (${c.client_code})` : c.name, staff: c.default_staff_id }))}
+        clients={clients.map((c) => ({
+          id: c.id,
+          label: c.client_code ? `${c.name} (${c.client_code})` : c.name,
+          staff: c.default_staff_id,
+          gstins: (c.gstins ?? []).map((g) => ({ gstin: g, name: gstinName(g, c.gstin_info) })),
+        }))}
         types={types.map((t) => ({
           id: t.id,
           name: t.name,
+          gst: t.category === "GST",
           frequency: t.frequency,
           periods: t.frequency === "one-time" ? [] : periodOptions(t),
           defaultPeriod: t.frequency === "one-time" ? "" : defaultStartPeriod(t),

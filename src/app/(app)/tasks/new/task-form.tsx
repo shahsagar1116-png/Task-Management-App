@@ -21,8 +21,8 @@ export function TaskForm({
   initialClient,
 }: {
   canAssign: boolean;
-  clients: { id: string; label: string; staff: string | null }[];
-  types: { id: string; name: string; frequency: string; periods: string[]; defaultPeriod: string }[];
+  clients: { id: string; label: string; staff: string | null; gstins: { gstin: string; name: string }[] }[];
+  types: { id: string; name: string; gst: boolean; frequency: string; periods: string[]; defaultPeriod: string }[];
   assignees: { id: string; name: string }[];
   reviewers: { id: string; name: string }[];
   initialClient: string;
@@ -37,6 +37,9 @@ export function TaskForm({
   const [assignee, setAssignee] = useState(v.assigned_to ?? clients.find((c) => c.id === initialClient)?.staff ?? "");
   const t = types.find((x) => x.id === type);
   const needsPeriod = t && t.frequency !== "one-time";
+  // GST return of a client with more than one GSTIN: ask which one.
+  const clientGstins = clients.find((c) => c.id === client)?.gstins ?? [];
+  const askGstin = !!t?.gst && clientGstins.length > 1;
 
   return (
     <Card>
@@ -103,6 +106,19 @@ export function TaskForm({
               </Label>
             ) : (
               <div />
+            )}
+            {askGstin && (
+              <Label className="flex flex-col sm:col-span-2">
+                GSTIN *
+                <Select key={client} name="gstin" required defaultValue={v.client_id === client ? (v.gstin ?? "") : ""} className={field}>
+                  <option value="">Choose the GSTIN</option>
+                  {clientGstins.map((g) => (
+                    <option key={g.gstin} value={g.gstin}>
+                      {g.name === g.gstin ? g.gstin : `${g.name} (${g.gstin})`}
+                    </option>
+                  ))}
+                </Select>
+              </Label>
             )}
             <Label className="flex flex-col sm:col-span-2">
               Title {type ? "(leave blank to use the compliance and period)" : "*"}

@@ -40,6 +40,7 @@ export default async function EditClientPage({ params }: { params: Promise<{ id:
             type: c.type ?? "",
             pan: c.pan ?? "",
             gstins: c.gstins.join("\n"),
+            gstin_info: JSON.stringify(c.gstin_info ?? {}),
             tan: c.tan ?? "",
             cin_llpin: c.cin_llpin ?? "",
             contact_person: c.contact_person ?? "",

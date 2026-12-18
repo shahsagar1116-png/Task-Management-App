@@ -119,6 +119,8 @@ r = await as(S, `insert into client_compliances (client_id, compliance_type_id, 
 r = await as(M, `insert into client_compliances (client_id, compliance_type_id, assigned_to, start_period) values ('${C}','${G3B}','${S}','Nov-2026'),('${C2}','${G3B}','${S}','Nov-2026') returning id`); check("manager maps compliance to clients", r.rows?.length === 2, r);
 r = await as(M, `insert into client_compliances (client_id, compliance_type_id) values ('${C}','${G3B}')`); check("no duplicate mapping", !!r.error, r);
 r = await as(S, `select count(*)::int n from client_compliances`); check("staff can read mappings", r.rows?.[0].n === 2, r);
+r = await as(M, `select gstins from client_compliances where client_id='${C2}'`); check("GST mapping gets every GSTIN by itself", JSON.stringify(r.rows?.[0]?.gstins) === '["24AAAFS1234K1Z5","27AAAFS1234K1Z1"]', r);
+r = await as(M, `update client_compliances set gstins='{24AAAFS1234K1Z5}' where client_id='${C2}' returning gstins`); check("mapping limited to one GSTIN", JSON.stringify(r.rows?.[0]?.gstins) === '["24AAAFS1234K1Z5"]', r);
 // Extension updates open tasks
 await as(M, `insert into tasks (client_id, compliance_type_id, period_label, title, assigned_to, due_date) values
   ('${C}','${G3B}','Nov-2026','GSTR-3B – Nov-2026','${S}','2026-12-20'),
@@ -187,7 +189,7 @@ const GEN = (preview) => `select client_id, title, assigned_to, due_date::text d
 r = await as(S, GEN(true)); check("staff cannot generate tasks", !!r.error, r);
 r = await as(O, GEN(true)); check("other firm's run sees none of ours", r.rows?.length === 0, r);
 r = await as(M, GEN(true));
-check("preview: only the missing task in the next 30 days", r.rows?.length === 1 && r.rows[0].client_id === C2 && r.rows[0].title === "GSTR-3B – Dec-2026" && r.rows[0].d === "2027-01-20" && r.rows[0].task_id === null, r);
+check("preview: only the missing task in the next 30 days", r.rows?.length === 1 && r.rows[0].client_id === C2 && r.rows[0].title === "GSTR-3B – Dec-2026 – 24AAAFS1234K1Z5" && r.rows[0].d === "2027-01-20" && r.rows[0].task_id === null, r);
 r = await as(M, `select count(*)::int n from tasks where period_label='Dec-2026' and client_id='${C2}'`); check("preview saves nothing", r.rows?.[0].n === 0, r);
 r = await as(M, GEN(false)); const GT = r.rows?.[0]?.task_id;
 check("manager creates the task", r.rows?.length === 1 && !!GT && r.rows[0].assigned_to === S, r);
@@ -403,6 +405,42 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   r = await as(M, `select action, old_value, new_value from task_activity where task_id='${filedT}' and action in ('ack_change','filed_on_change') order by action`);
   check("ARN and filing-date corrections recorded", r.rows?.length === 2 && r.rows[0].new_value === "AA2411260099999" && r.rows[1].new_value === "2026-11-18", r);
   r = await as(M, `select count(*)::int n from task_activity where task_id='${filedT}' and action='ack_change' and old_value is null`); check("filing itself not logged as ARN correction", r.rows?.[0].n === 0, r);
+}
+// Clients with more than one GSTIN (0016)
+{
+  const G24 = "24AAAFS1234K1Z5", G07 = "07AAAFS1234K1Z9", G27 = "27AAAFS1234K1Z1", G33 = "33AAAFS1234K1Z2";
+  const info = JSON.stringify({ [G24]: { label: "Ahmedabad", scheme: "qrmp" }, [G07]: { label: "Delhi branch", scheme: "qrmp" }, [G27]: { scheme: "monthly", label: "  " }, "99XXXXX0000X1Z1": { label: "gone" }, [G33]: { scheme: "weekly" } });
+  r = await as(M, `insert into clients (name, gstins, gstin_info) values ('Multi GST', '{${G24},${G07},${G27}}', '${info}') returning id, gstin_info`);
+  const X = r.rows[0].id;
+  check("GSTIN details kept only for the client's GSTINs", JSON.stringify(Object.keys(r.rows[0].gstin_info).sort()) === JSON.stringify([G07, G24, G27].sort()) && r.rows[0].gstin_info[G27].label === undefined && r.rows[0].gstin_info[G24].label === "Ahmedabad", r);
+  const Q = (await as(M, `select id from compliance_types where code='GSTR3BQ'`)).rows[0].id;
+  const ITR = (await as(M, `select id from compliance_types where code='ITR'`)).rows[0].id;
+  await as(M, `insert into client_compliances (client_id, compliance_type_id, assigned_to, start_period) values ('${X}','${Q}','${S}','Q1 FY 2026-27'), ('${X}','${G3B}','${S}','Apr-2026'), ('${X}','${ITR}','${S}','AY 2026-27')`);
+  r = await as(M, `select t.code, cc.gstins from client_compliances cc join compliance_types t on t.id=cc.compliance_type_id where client_id='${X}' order by t.code`);
+  const map = Object.fromEntries((r.rows ?? []).map((x) => [x.code, x.gstins]));
+  check("QRMP return mapped to QRMP GSTINs only", JSON.stringify(map.GSTR3BQ) === JSON.stringify([G24, G07]), r);
+  check("monthly return mapped to the monthly GSTIN", JSON.stringify(map.GSTR3B) === JSON.stringify([G27]), r);
+  check("non-GST mapping has no GSTINs", JSON.stringify(map.ITR) === "[]", r);
+  await as(M, `insert into due_dates (compliance_type_id, period_label, period_start, period_end, due_date) values ('${Q}','Q3 FY 2026-27','2026-10-01','2026-12-31','2027-01-22')`);
+  const QGEN = (preview) => `select title, due_date::text d from public.generate_recurring_tasks(${preview}, 30, '2027-01-05') where client_id='${X}' and compliance_type_id='${Q}' order by d`;
+  r = await as(M, QGEN(true));
+  check("one task per GSTIN, 24th outside the 22nd states", r.rows?.length === 2 && r.rows[0].title === "GSTR-3B – Q3 FY 2026-27 – Ahmedabad" && r.rows[0].d === "2027-01-22" && r.rows[1].title === "GSTR-3B – Q3 FY 2026-27 – Delhi branch" && r.rows[1].d === "2027-01-24", r);
+  r = await as(M, QGEN(false)); check("both GSTIN tasks created", r.rows?.length === 2, r);
+  r = await as(M, QGEN(false)); check("no duplicates per GSTIN", r.rows?.length === 0, r);
+  r = await as(M, `select gstin from tasks where client_id='${X}' and compliance_type_id='${Q}' order by gstin`); check("tasks carry their GSTIN", JSON.stringify(r.rows?.map((x) => x.gstin)) === JSON.stringify([G07, G24]), r);
+  const QD = (await as(M, `select id from due_dates where compliance_type_id='${Q}' and period_label='Q3 FY 2026-27'`)).rows[0].id;
+  r = await as(M, `select public.save_due_date('${QD}','2027-01-22','2027-01-31','extension') n`); check("extension counts both GSTIN tasks", r.rows?.[0]?.n === 2, r);
+  r = await as(M, `select gstin, due_date::text d from tasks where client_id='${X}' and compliance_type_id='${Q}' order by gstin`);
+  check("extension keeps the 2-day gap for 24th states", r.rows?.[0]?.d === "2027-02-02" && r.rows?.[1]?.d === "2027-01-31", r);
+  await as(M, `update clients set gstins='{${G24},${G27},${G33}}', gstin_info='${JSON.stringify({ [G24]: { scheme: "qrmp" }, [G27]: { scheme: "monthly" }, [G33]: { scheme: "qrmp" } })}' where id='${X}'`);
+  r = await as(M, `select t.code, cc.gstins from client_compliances cc join compliance_types t on t.id=cc.compliance_type_id where client_id='${X}' order by t.code`);
+  const map2 = Object.fromEntries((r.rows ?? []).map((x) => [x.code, x.gstins]));
+  check("new GSTIN joins the fitting mapping, removed one leaves", JSON.stringify(map2.GSTR3BQ) === JSON.stringify([G24, G33]) && JSON.stringify(map2.GSTR3B) === JSON.stringify([G27]), r);
+  r = await as(M, `insert into tasks (client_id, compliance_type_id, period_label, title, gstin) values ('${X}','${G3B}','Feb-2027','x','29AAAFS1234K1Z3')`); check("GSTIN of another client refused", !!r.error, r);
+  r = await as(M, `insert into tasks (client_id, compliance_type_id, period_label, title, gstin) values ('${X}','${ITR}','AY 2027-28','x','${G24}')`); check("GSTIN on a non-GST task refused", !!r.error, r);
+  r = await as(M, `insert into tasks (client_id, compliance_type_id, period_label, title) values ('${X}','${G3B}','Feb-2027','x') returning gstin`); check("GST task without GSTIN gets the first one", r.rows?.[0]?.gstin === G24, r);
+  r = await as(M, `insert into tasks (client_id, compliance_type_id, period_label, title, gstin) values ('${X}','${G3B}','Feb-2027','x','${G27}') returning id`); check("same period, other GSTIN allowed", r.rows?.length === 1, r);
+  r = await as(M, `insert into tasks (client_id, compliance_type_id, period_label, title, gstin) values ('${X}','${G3B}','Feb-2027','x','${G27}')`); check("same period and GSTIN refused", !!r.error, r);
 }
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);

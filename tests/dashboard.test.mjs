@@ -56,3 +56,20 @@ test("capacity: every active person listed, split by status, levels against team
   assert.equal(rows[1].level, "room");
   assert.equal(rows[3].level, "free");
 });
+
+test("grid: a client with two GSTINs gets a row for each", () => {
+  const X1 = { id: "x", name: "Multi GST", code: null, gstin: "24AAAFS1234K1Z5", gstinLabel: "Ahmedabad" };
+  const X2 = { id: "x", name: "Multi GST", code: null, gstin: "27AAAFS1234K1Z1", gstinLabel: "Mumbai" };
+  const g = buildGrid({
+    periods: ["Apr-2026", "May-2026"],
+    clients: [X2, X1, A],
+    tasks: [
+      { id: "m1", client_id: "x", period_label: "Apr-2026", status: "filed", due_date: "2026-05-20", client: X1 },
+      { id: "m2", client_id: "x", period_label: "Apr-2026", status: "in_progress", due_date: "2026-05-20", client: X2 },
+    ],
+    today: "2026-05-01",
+  });
+  assert.deepEqual(g.rows.map((r) => r.client.gstinLabel ?? r.client.name), ["Ahmedabad", "Mumbai", "Zeta Traders"]);
+  assert.equal(g.rows[0].cells[0].taskId, "m1");
+  assert.equal(g.rows[1].cells[0].taskId, "m2");
+});

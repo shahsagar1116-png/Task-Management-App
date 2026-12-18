@@ -13,6 +13,7 @@ import { Alert } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { firmStaff } from "../query";
 import { DeleteClientButton } from "./delete-button";
+import { GST_SCHEME_LABELS, defaultMappingGstins, gstState, gstinName, type GstinInfo } from "@/lib/gst";
 import { MappingForm, type MappingRow } from "./mapping-form";
 import { defaultStartPeriod, periodOptions, todayIst } from "@/lib/compliance";
 import { listComplianceTypes } from "@/lib/compliance-db";
@@ -129,11 +130,13 @@ export default async function ClientPage({
             (can(session, "compliance_mapping") && !c.is_deleted ? (
               <EditCompliances
                 clientId={c.id}
+                gstins={c.gstins}
+                gstinInfo={c.gstin_info ?? {}}
                 defaultStaff={c.default_staff_id}
                 staff={staff.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name }))}
               />
             ) : (
-              <Compliances clientId={c.id} staffName={staffName} />
+              <Compliances clientId={c.id} staffName={staffName} gstinInfo={c.gstin_info ?? {}} multi={c.gstins.length > 1} />
             ))}
           {(tab === "open" || tab === "completed") && (
             <Tasks clientId={c.id} closed={tab === "completed"} staffName={staffName} isStaff={!can(session, "tasks_all")} />
@@ -149,7 +152,19 @@ function Profile({ c, staffName }: { c: Client; staffName: Map<string, string> }
   const rows: [string, React.ReactNode][] = [
     ["Type", c.type ? CLIENT_TYPE_LABELS[c.type] : ""],
     ["PAN", c.pan],
-    ["GSTIN", c.gstins.map((g) => <div key={g}>{g}</div>)],
+    [
+      "GSTIN",
+      c.gstins.map((g) => {
+        const d = c.gstin_info?.[g];
+        const extra = [d?.label, gstState(g), d?.scheme ? GST_SCHEME_LABELS[d.scheme] : null].filter(Boolean).join(" · ");
+        return (
+          <div key={g}>
+            {g}
+            {extra && <span className="ml-2 font-sans text-xs text-muted-foreground">{extra}</span>}
+          </div>
+        );
+      }),
+    ],
     ["TAN", c.tan],
     ["CIN / LLPIN", c.cin_llpin],
     ["Contact person", c.contact_person],
@@ -177,10 +192,14 @@ function Profile({ c, staffName }: { c: Client; staffName: Map<string, string> }
 
 async function EditCompliances({
   clientId,
+  gstins,
+  gstinInfo,
   defaultStaff,
   staff,
 }: {
   clientId: string;
+  gstins: string[];
+  gstinInfo: GstinInfo;
   defaultStaff: string | null;
   staff: { id: string; name: string }[];
 }) {
@@ -189,11 +208,18 @@ async function EditCompliances({
     listComplianceTypes(supabase),
     supabase
       .from("client_compliances")
-      .select("compliance_type_id, assigned_to, start_period, end_period, active")
+      .select("compliance_type_id, assigned_to, start_period, end_period, active, gstins")
       .eq("client_id", clientId)
       .eq("is_deleted", false)
       .returns<
-        { compliance_type_id: string; assigned_to: string | null; start_period: string | null; end_period: string | null; active: boolean }[]
+        {
+          compliance_type_id: string;
+          assigned_to: string | null;
+          start_period: string | null;
+          end_period: string | null;
+          active: boolean;
+          gstins: string[];
+        }[]
       >(),
   ]);
   if (!types.length) return <Empty>No compliance types yet. Run the Phase 3 database update first.</Empty>;
@@ -213,6 +239,13 @@ async function EditCompliances({
         staff: m ? (m.assigned_to ?? "") : (defaultStaff ?? ""),
         start,
         end: m?.end_period ?? "",
+        // GST compliances: which GSTINs (only asked when the client has more than one).
+        gstins:
+          t.category === "GST" && gstins.length > 1
+            ? m?.active && m.gstins.length
+              ? m.gstins
+              : defaultMappingGstins(t.code, gstins, gstinInfo)
+            : null,
         // Keep an older saved period selectable even if it is outside the usual range.
         periods: [start, m?.end_period].some((p) => p && !periods.includes(p))
           ? [...new Set([start, ...(m?.end_period ? [m.end_period] : []), ...periods])]
@@ -221,14 +254,31 @@ async function EditCompliances({
     })
     // Ticked ones first, then by category.
     .sort((a, b) => Number(b.on) - Number(a.on));
-  return <MappingForm clientId={clientId} rows={rows} staff={staff} />;
+  return (
+    <MappingForm
+      clientId={clientId}
+      rows={rows}
+      staff={staff}
+      gstins={gstins.map((g) => ({ gstin: g, name: gstinName(g, gstinInfo) }))}
+    />
+  );
 }
 
-async function Compliances({ clientId, staffName }: { clientId: string; staffName: Map<string, string> }) {
+async function Compliances({
+  clientId,
+  staffName,
+  gstinInfo,
+  multi,
+}: {
+  clientId: string;
+  staffName: Map<string, string>;
+  gstinInfo: GstinInfo;
+  multi: boolean;
+}) {
   const supabase = await createClient();
   const { data } = await supabase
     .from("client_compliances")
-    .select("id, assigned_to, start_period, end_period, active, compliance_types(code, name, frequency)")
+    .select("id, assigned_to, start_period, end_period, active, gstins, compliance_types(code, name, frequency)")
     .eq("client_id", clientId)
     .eq("is_deleted", false)
     .eq("active", true)
@@ -239,6 +289,7 @@ async function Compliances({ clientId, staffName }: { clientId: string; staffNam
         start_period: string | null;
         end_period: string | null;
         active: boolean;
+        gstins: string[];
         compliance_types: { code: string; name: string; frequency: string } | null;
       }[]
     >();
@@ -258,7 +309,12 @@ async function Compliances({ clientId, staffName }: { clientId: string; staffNam
       <tbody className="divide-y">
         {data.map((m) => (
           <tr key={m.id}>
-            <td className="py-2 pr-4">{m.compliance_types?.name}</td>
+            <td className="py-2 pr-4">
+              {m.compliance_types?.name}
+              {multi && m.gstins.length > 0 && (
+                <div className="text-xs text-muted-foreground">{m.gstins.map((g) => gstinName(g, gstinInfo)).join(", ")}</div>
+              )}
+            </td>
             <td className="py-2 pr-4 capitalize">{m.compliance_types?.frequency}</td>
             <td className="py-2 pr-4">{m.assigned_to ? staffName.get(m.assigned_to) : ""}</td>
             <td className="py-2 pr-4">{m.start_period}</td>

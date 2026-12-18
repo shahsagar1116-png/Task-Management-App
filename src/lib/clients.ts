@@ -1,6 +1,7 @@
 // Client master: field list, labels and validation shared by the add/edit
 // form, the Excel import and the Excel export. Pure functions, no imports, so
 // the unit tests can run them directly (npm run test:unit).
+import type { GstinInfo } from "@/lib/gst";
 
 export const CLIENT_TYPES = ["individual", "huf", "firm", "llp", "company", "trust"] as const;
 export type ClientType = (typeof CLIENT_TYPES)[number];
@@ -21,6 +22,7 @@ export type Client = {
   type: ClientType | null;
   pan: string | null;
   gstins: string[];
+  gstin_info: GstinInfo;
   tan: string | null;
   cin_llpin: string | null;
   contact_person: string | null;
@@ -38,7 +40,7 @@ export type Client = {
 
 /** The columns the app reads for a client. */
 export const CLIENT_COLUMNS =
-  "id, name, client_code, type, pan, gstins, tan, cin_llpin, contact_person, mobile, whatsapp_number, email, group_name, default_staff_id, remarks, active, is_deleted, created_at, updated_at";
+  "id, name, client_code, type, pan, gstins, gstin_info, tan, cin_llpin, contact_person, mobile, whatsapp_number, email, group_name, default_staff_id, remarks, active, is_deleted, created_at, updated_at";
 
 /** What the form or an Excel row gives us: every field as text. */
 export type ClientInput = {
@@ -47,6 +49,8 @@ export type ClientInput = {
   type?: string;
   pan?: string;
   gstins?: string;
+  /** Form only: name and Monthly / QRMP per GSTIN, as JSON (see cleanGstinInfo in gst.ts). */
+  gstin_info?: string;
   tan?: string;
   cin_llpin?: string;
   contact_person?: string;

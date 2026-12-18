@@ -1,4 +1,5 @@
 import Form from "next/form";
+import { gstinName, type GstinInfo } from "@/lib/gst";
 import Link from "next/link";
 import { can, requireSession } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -38,8 +39,21 @@ type AttentionRow = {
   clients: { name: string } | null;
 };
 const ATTENTION_COLUMNS = "id, title, status, status_changed_at, assigned_to, reviewer_id, clients(name)";
-type GridTaskRow = GridTask & { clients: { name: string; client_code: string | null } | null };
-type MappingRow = { client_id: string; clients: { name: string; client_code: string | null; active: boolean; is_deleted: boolean } | null };
+type GridClientCols = { name: string; client_code: string | null; gstins: string[]; gstin_info: GstinInfo };
+type GridTaskRow = GridTask & { gstin: string | null; clients: GridClientCols | null };
+type MappingRow = { client_id: string; gstins: string[]; clients: (GridClientCols & { active: boolean; is_deleted: boolean }) | null };
+
+/** Grid row of a client; a client with more than one GSTIN gets a row per GSTIN. */
+function gridClient(id: string, c: GridClientCols | null, gstin: string | null): GridClient {
+  const multi = !!gstin && (c?.gstins.length ?? 0) > 1;
+  return {
+    id,
+    name: c?.name ?? "",
+    code: c?.client_code ?? null,
+    gstin: multi ? gstin : null,
+    gstinLabel: multi ? gstinName(gstin!, c?.gstin_info) : null,
+  };
+}
 
 const LOAD_STYLES: Record<LoadLevel, string> = {
   free: "bg-slate-100 text-slate-600 ring-slate-200",
@@ -149,7 +163,7 @@ export default async function DashboardPage({
       for (let from = 0; from < 10_000; from += 1000) {
         const { data, error } = await supabase
           .from("tasks")
-          .select("id, client_id, period_label, status, due_date, clients(name, client_code)")
+          .select("id, client_id, period_label, status, due_date, gstin, clients(name, client_code, gstins, gstin_info)")
           .eq("is_deleted", false)
           .eq("compliance_type_id", ct.id)
           .in("period_label", periods)
@@ -167,7 +181,7 @@ export default async function DashboardPage({
       if (!isManager) return { rows: [] as MappingRow[], error: null };
       const { data, error } = await supabase
         .from("client_compliances")
-        .select("client_id, clients(name, client_code, active, is_deleted)")
+        .select("client_id, gstins, clients(name, client_code, active, is_deleted, gstins, gstin_info)")
         .eq("compliance_type_id", ct.id)
         .eq("is_deleted", false)
         .eq("active", true)
@@ -179,14 +193,15 @@ export default async function DashboardPage({
     gridError = tasksRes.error ?? mapRes.error;
     const clients: GridClient[] = mapRes.rows
       .filter((m) => m.clients && m.clients.active && !m.clients.is_deleted)
-      .map((m) => ({ id: m.client_id, name: m.clients!.name, code: m.clients!.client_code }));
+      .flatMap((m) =>
+        m.clients!.gstins.length > 1 && m.gstins.length
+          ? m.gstins.map((g) => gridClient(m.client_id, m.clients, g))
+          : [gridClient(m.client_id, m.clients, null)],
+      );
     grid = buildGrid({
       periods,
       clients,
-      tasks: tasksRes.rows.map((t) => ({
-        ...t,
-        client: { id: t.client_id, name: t.clients?.name ?? "", code: t.clients?.client_code ?? null },
-      })),
+      tasks: tasksRes.rows.map((t) => ({ ...t, client: gridClient(t.client_id, t.clients, t.gstin) })),
       today,
     });
   }
@@ -620,7 +635,7 @@ export default async function DashboardPage({
         <CardHeader>
           <CardTitle>Compliance status grid</CardTitle>
           <CardDescription>
-            One row per client, one column per period. Click a cell to open the task. Red means overdue; a dash means no
+            One row per client (per GSTIN if it has more than one), one column per period. Click a cell to open the task. Red means overdue; a dash means no
             task yet.
           </CardDescription>
         </CardHeader>
@@ -677,11 +692,18 @@ export default async function DashboardPage({
                       </thead>
                       <tbody>
                         {grid.rows.map((r) => (
-                          <tr key={r.client.id} className="border-t">
+                          <tr key={`${r.client.id}|${r.client.gstin ?? ""}`} className="border-t">
                             <td className="sticky left-0 max-w-56 truncate bg-card px-2 py-1">
-                              <Link href={`/clients/${r.client.id}`} className="hover:underline" title={r.client.name}>
+                              <Link
+                                href={`/clients/${r.client.id}`}
+                                className="hover:underline"
+                                title={r.client.gstin ? `${r.client.name} · ${r.client.gstin}` : r.client.name}
+                              >
                                 {r.client.name}
                               </Link>
+                              {r.client.gstinLabel && (
+                                <span className="ml-1 text-[11px] text-muted-foreground">· {r.client.gstinLabel}</span>
+                              )}
                             </td>
                             {r.cells.map((c, i) => (
                               <td key={grid!.periods[i]} className="px-0.5 py-0.5 text-center">
