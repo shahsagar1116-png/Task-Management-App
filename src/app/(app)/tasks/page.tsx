@@ -1,3 +1,4 @@
+import Form from "next/form";
 import Link from "next/link";
 import { MobileCollapse } from "@/components/ui/mobile-collapse";
 import { requireSession, can } from "@/lib/session";
@@ -142,7 +143,7 @@ export default async function TasksPage({
       <MobileCollapse label="Search and filters">
       <Card>
         <CardContent className="pt-6">
-          <form method="get" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Form key={JSON.stringify(params)} action="/tasks" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {f.view === "board" && <input type="hidden" name="view" value="board" />}
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="q">Search title</Label>
@@ -248,7 +249,7 @@ export default async function TasksPage({
                     : `Showing ${(f.page - 1) * PAGE_SIZE + 1}–${Math.min(count, f.page * PAGE_SIZE)} of ${count}`}
               </span>
             </div>
-          </form>
+          </Form>
         </CardContent>
       </Card>
       </MobileCollapse>

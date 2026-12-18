@@ -1,3 +1,4 @@
+import Form from "next/form";
 import Link from "next/link";
 import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -115,7 +116,7 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
           <CardTitle>1. Choose the compliance and find the clients</CardTitle>
         </CardHeader>
         <CardContent>
-          <form method="get" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+          <Form key={JSON.stringify(sp)} action="/compliances/bulk" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <div className="flex flex-col gap-1.5 lg:col-span-2">
               <Label htmlFor="type">Compliance</Label>
               <TypeSelect
@@ -176,7 +177,7 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
                 Clear
               </Link>
             </div>
-          </form>
+          </Form>
         </CardContent>
       </Card>
 
