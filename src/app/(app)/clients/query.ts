@@ -79,9 +79,9 @@ export function tagLiteral(tag: string) {
   return `{"${tag}"}`;
 }
 
-export type FirmTag = { tag: string; clients: number };
+export type FirmTag = { id: string; tag: string; clients: number };
 
-/** The firm's tags, A to Z, with how many clients carry each. */
+/** The firm's tags (Settings > Client tags), A to Z, with how many clients carry each. */
 export async function firmTags(): Promise<FirmTag[]> {
   const supabase = await createClient();
   const { data } = await supabase.rpc("client_tags");

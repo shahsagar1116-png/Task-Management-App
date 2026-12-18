@@ -19,6 +19,7 @@ import {
   IconDashboard,
   IconSettings,
   IconTasks,
+  IconTag,
   IconTemplate,
   IconUsers,
 } from "@/components/ui/icons";
@@ -69,6 +70,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         { href: "/compliances", label: "Compliances", icon: <IconCompliance />, show: can(session, "compliance_setup") || can(session, "compliance_mapping") },
         { href: "/due-dates", label: "Due dates", icon: <IconCalendar />, show: can(session, "compliance_setup") },
         { href: "/settings/templates", label: "Templates", icon: <IconTemplate />, show: can(session, "templates_edit") },
+        { href: "/settings/tags", label: "Client tags", icon: <IconTag />, show: can(session, "clients_edit") },
         // Hidden for others, and the page and database also refuse them.
         { href: "/settings/users", label: "Users", icon: <IconUsers />, show: user.role === "partner" },
         { href: "/settings/firm", label: "Firm settings", icon: <IconSettings />, show: user.role === "partner" },
