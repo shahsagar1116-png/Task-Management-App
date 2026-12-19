@@ -57,3 +57,34 @@ test("everyone: partner summary, staff with tasks only", () => {
   const all = morningEmails(digest, opts);
   assert.deepEqual(all.map((m) => `${m.userId}:${m.kind}`), ["p:partner", "s:staff"]);
 });
+
+test("staff email has a designed HTML version with task links, groups and escaped text", () => {
+  const d = { ...digest, tasks: [...digest.tasks, task("e", "s", "2026-12-08", { client_name: "A & B <Co>" })] };
+  const m = staffEmail(d, S, opts);
+  assert.match(m.html, /^<!DOCTYPE html>/);
+  assert.match(m.html, /Good morning, Vidhi/);
+  assert.match(m.html, /Monday, 07-12-2026/);
+  assert.match(m.html, /href="https:\/\/app\.example\/tasks\/a"/);
+  assert.match(m.html, /6 days late/);
+  assert.match(m.html, />Due today</);
+  assert.match(m.html, />Tomorrow</);
+  assert.match(m.html, /A &amp; B &lt;Co&gt;/);
+  assert.doesNotMatch(m.html, /<Co>/);
+});
+
+test("partner HTML has the count tiles, team table and overdue cards with the person", () => {
+  const m = partnerEmail(digest, P, opts);
+  assert.match(m.html, /Waiting on client/);
+  assert.match(m.html, /href="https:\/\/app\.example\/tasks\?due=overdue"/);
+  assert.match(m.html, /Due in 7 days/);
+  assert.match(m.html, /Not assigned/);
+  assert.match(m.html, /Open the dashboard/);
+  const none = partnerEmail({ ...digest, tasks: [task("c", "s", "2026-12-14")] }, P, opts);
+  assert.match(none.html, /No overdue tasks/);
+});
+
+test("long lists stop at 40 cards and link to the rest", () => {
+  const many = Array.from({ length: 45 }, (_, i) => task(`m${i}`, "s", "2026-12-10"));
+  const m = staffEmail({ ...digest, tasks: many }, S, opts);
+  assert.match(m.html, /and 5 more in the app/);
+});

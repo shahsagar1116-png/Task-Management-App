@@ -42,6 +42,8 @@ export async function sendEmail(opts: {
   to: string;
   subject: string;
   text: string;
+  /** A designed HTML version; when left out, the text is turned into simple HTML. */
+  html?: string;
   replyTo?: string | null;
   fromName?: string | null;
 }): Promise<SendResult> {
@@ -57,7 +59,7 @@ export async function sendEmail(opts: {
       to,
       subject,
       text: opts.text,
-      html: textToHtml(opts.text),
+      html: opts.html ?? textToHtml(opts.text),
       replyTo: opts.replyTo || undefined,
     });
     return { ok: true, sentTo: to };
