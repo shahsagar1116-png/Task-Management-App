@@ -1,9 +1,7 @@
 import Form from "next/form";
 import Link from "next/link";
 import { MobileCollapse } from "@/components/ui/mobile-collapse";
-import { requireSession, can } from "@/lib/session";
-import { createClient } from "@/lib/supabase/server";
-import { listComplianceTypes } from "@/lib/compliance-db";
+import { provisionalSession, requireSession, can } from "@/lib/session";
 import { fyStartYear, periodsForFy, todayIst } from "@/lib/compliance";
 import { CLOSED_STATUSES, OPEN_STATUSES, TASK_STATUSES, TASK_STATUS_LABELS, STUCK_AFTER_DAYS, stageAge, type TaskStatus } from "@/lib/tasks";
 import { Card, CardContent } from "@/components/ui/card";
@@ -14,16 +12,14 @@ import { cn } from "@/lib/utils";
 import {
   BOARD_LIMIT,
   PAGE_SIZE,
-  clientOptions,
   findTasks,
   hasFilters,
   parseFilters,
   taskListUrl,
-  userOptions,
   type TaskRow,
 } from "./query";
 import { TaskTable, type TableRow } from "./task-table";
-import { firmTags } from "../clients/query";
+import { pageLists } from "../page-lists";
 import { DueDate, PriorityBadge, StageAge } from "./ui";
 import { Avatar } from "@/components/ui/avatar";
 
@@ -34,25 +30,30 @@ export default async function TasksPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  // Start the lists that don't depend on the login while the login is checked.
-  const sessionP = requireSession();
-  const supabase = await createClient();
-  const usersP = userOptions();
-  const clientsP = clientOptions();
-  const tagsP = firmTags();
-  const typesP = listComplianceTypes(supabase);
-  const [session, params] = await Promise.all([sessionP, searchParams]);
+  // One round of requests: the login check, the pick lists (one request) and
+  // the task list all start together. The task list starts with filters read
+  // from the address as if every option were allowed; if the person's real
+  // permissions change the filters (rare), it is fetched again.
+  const paramsP = searchParams;
+  const firstP = Promise.all([provisionalSession(), paramsP]).then(([p, params]) => {
+    if (!p) return null;
+    const f = parseFilters(params, p);
+    return findTasks(f, f.view === "board" ? { limit: BOARD_LIMIT } : {}).then((res) => ({ f, res }));
+  });
+  const [session, params, lists, first] = await Promise.all([
+    requireSession(),
+    paramsP,
+    pageLists({ users: true, clients: true, tags: true, types: true }),
+    firstP,
+  ]);
   const seesAll = can(session, "tasks_all");
   const f = parseFilters(params, session);
   const today = todayIst();
-
-  const [{ tasks, count, error }, users, clients, { types }, tags] = await Promise.all([
-    findTasks(f, f.view === "board" ? { limit: BOARD_LIMIT } : {}),
-    usersP,
-    clientsP,
-    typesP,
-    tagsP,
-  ]);
+  const { tasks, count, error } =
+    first && JSON.stringify(first.f) === JSON.stringify(f)
+      ? first.res
+      : await findTasks(f, f.view === "board" ? { limit: BOARD_LIMIT } : {});
+  const { users, clients, tags, types } = lists;
   const userName = new Map(users.map((u) => [u.id, u.name]));
   // Period choices: last, this and next financial year, in the same format as tasks.
   const fy = fyStartYear(today);

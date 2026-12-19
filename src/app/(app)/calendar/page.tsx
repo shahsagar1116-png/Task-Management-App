@@ -62,11 +62,7 @@ export default async function CalendarPage({
 
   // The login check, the people list and the tasks all start together.
   const supabase = await createClient();
-  const sessionP = requireSession();
-  const usersP = userOptions();
-  const tasksP = sessionP.then((session) => {
-    const seesAll = can(session, "tasks_all");
-    const staff = !seesAll ? session.user.id : staffParam === "none" || UUID.test(staffParam) ? staffParam : "";
+  const fetchTasks = (staff: string) => {
     let q = supabase
       .from("tasks")
       .select("id, title, status, priority, due_date, assigned_to, clients(name)")
@@ -76,8 +72,13 @@ export default async function CalendarPage({
     if (staff === "none") q = q.is("assigned_to", null);
     else if (staff) q = q.eq("assigned_to", staff);
     return q.order("due_date").order("title").limit(5000).returns<CalTask[]>();
-  });
-  const [session, users, { data, error }] = await Promise.all([sessionP, usersP, tasksP]);
+  };
+  const guess = staffParam === "none" || UUID.test(staffParam) ? staffParam : "";
+  const [session, users, first] = await Promise.all([requireSession(), userOptions(), fetchTasks(guess)]);
+  // Without "See all tasks" the database returns only the person's own tasks,
+  // so the first fetch is already right unless the address named someone else.
+  const ownOnly = !can(session, "tasks_all");
+  const { data, error } = !ownOnly || !guess ? first : await fetchTasks(session.user.id);
 
   const seesAll = can(session, "tasks_all");
   const staff = seesAll && (staffParam === "none" || UUID.test(staffParam)) ? staffParam : "";

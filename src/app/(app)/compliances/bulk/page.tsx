@@ -4,13 +4,13 @@ import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { CLIENT_TYPES, CLIENT_TYPE_LABELS, TAG_MAX_LENGTH, cleanTag } from "@/lib/clients";
 import { FREQUENCY_LABELS, defaultStartPeriod, periodOptions } from "@/lib/compliance";
-import { listComplianceTypes } from "@/lib/compliance-db";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { NotAllowed } from "../../not-allowed";
-import { firmStaff, firmTags, tagLiteral } from "../../clients/query";
+import { tagLiteral } from "../../clients/query";
+import { pageLists } from "../../page-lists";
 import { BulkForm, type BulkClient } from "./bulk-form";
 import { TypeSelect } from "./type-select";
 
@@ -20,9 +20,9 @@ type Params = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default async function BulkMapPage({ searchParams }: { searchParams: Promise<Params> }) {
-  const session = await requireSession();
+  const listsP = pageLists({ types: true, staff: true, tags: true });
+  const [session, sp] = await Promise.all([requireSession(), searchParams]);
   if (!can(session, "compliance_mapping")) return <NotAllowed who="someone allowed to map compliances" />;
-  const sp = await searchParams;
   const typeId = one(sp.type);
   const q = one(sp.q).trim().slice(0, 100);
   const ctype = one(sp.ctype);
@@ -31,7 +31,7 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
   const show = one(sp.show) || "all"; // all | unmapped | mapped
 
   const supabase = await createClient();
-  const [{ types }, staff, tags] = await Promise.all([listComplianceTypes(supabase), firmStaff(), firmTags()]);
+  const { types, staff, tags } = await listsP;
   const mappable = types.filter((t) => t.frequency !== "one-time");
   const type = mappable.find((t) => t.id === typeId);
   const staffName = new Map(staff.map((s) => [s.id, s.name]));

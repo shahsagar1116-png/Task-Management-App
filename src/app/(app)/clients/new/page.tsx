@@ -4,16 +4,21 @@ import { NotAllowed } from "../../not-allowed";
 import { ClientForm } from "../client-form";
 import { createClient } from "@/lib/supabase/server";
 import { nextClientCode } from "@/lib/clients";
-import { firmCodeFormat, firmStaff, firmTags } from "../query";
+import { firmCodeFormat } from "../query";
+import { pageLists } from "../../page-lists";
 
 export const metadata = { title: "Add client" };
 
 export default async function NewClientPage() {
-  const session = await requireSession();
-  if (!can(session, "clients_edit")) return <NotAllowed who="someone allowed to add and edit clients" />;
-  const [staff, format, tags] = await Promise.all([firmStaff(), firmCodeFormat(), firmTags()]);
+  // Everything at once, with the login check (Row Level Security keeps it safe).
   const supabase = await createClient();
-  const { data: codes } = await supabase.from("clients").select("client_code").eq("is_deleted", false).not("client_code", "is", null);
+  const [session, { staff, tags }, format, { data: codes }] = await Promise.all([
+    requireSession(),
+    pageLists({ staff: true, tags: true }),
+    firmCodeFormat(),
+    supabase.from("clients").select("client_code").eq("is_deleted", false).not("client_code", "is", null),
+  ]);
+  if (!can(session, "clients_edit")) return <NotAllowed who="someone allowed to add and edit clients" />;
   const nextCode = nextClientCode((codes ?? []).map((r) => r.client_code), format)();
 
   return (

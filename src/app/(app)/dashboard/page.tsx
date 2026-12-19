@@ -4,20 +4,21 @@ import Link from "next/link";
 import { can, requireSession } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { ROLE_LABELS } from "@/lib/roles";
-import { listComplianceTypes } from "@/lib/compliance-db";
 import { fyLabel, fyStartYear, periodsForFy, todayIst } from "@/lib/compliance";
 import { EMPTY_SUMMARY, GRID_LABELS, LOAD_LABELS, buildCapacity, buildGrid, type CapacityTask, type DashboardSummary, type LoadLevel, type GridClient, type GridTask } from "@/lib/dashboard";
-import { OPEN_STATUSES, TASK_STATUSES, TASK_STATUS_LABELS, TASK_STATUS_STYLES, endOfWeek, stageAge, type TaskStatus } from "@/lib/tasks";
+import { TASK_STATUSES, TASK_STATUS_LABELS, TASK_STATUS_STYLES, endOfWeek, stageAge, type TaskStatus } from "@/lib/tasks";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label, Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
-import { stuckFilter, userOptions } from "../tasks/query";
+import { stuckCutoffs } from "../tasks/query";
 import { StageAge, StatusBadge } from "../tasks/ui";
 import { Avatar } from "@/components/ui/avatar";
-import { firmTags } from "../clients/query";
+import type { FirmTag } from "../clients/query";
+import type { ComplianceType } from "@/lib/compliance";
+import type { Role } from "@/lib/roles";
 import { cleanTag } from "@/lib/clients";
 import { IconAlert, IconArrowRight, IconCheckCircle, IconClock, IconEye, IconHourglass } from "@/components/ui/icons";
 
@@ -41,9 +42,21 @@ type AttentionRow = {
   reviewer_id: string | null;
   clients: { name: string } | null;
 };
-const ATTENTION_COLUMNS = "id, title, status, status_changed_at, assigned_to, reviewer_id, clients(name)";
 type GridClientCols = { name: string; client_code: string | null; gstins: string[]; gstin_info: GstinInfo; tags: string[] };
 type GridTaskRow = GridTask & { gstin: string | null; clients: GridClientCols | null };
+type DashboardData = {
+  summary: DashboardSummary;
+  ct: string | null;
+  users: { id: string; name: string; role: Role; active: boolean }[];
+  types: ComplianceType[];
+  tags: FirmTag[];
+  follow_ups: FollowUpRow[];
+  stuck: { count: number; rows: AttentionRow[] };
+  review: { count: number; rows: AttentionRow[] };
+  capacity: CapacityTask[] | null;
+  grid_tasks: GridTaskRow[];
+  grid_mappings: MappingRow[];
+};
 type MappingRow = { client_id: string; gstins: string[]; clients: (GridClientCols & { active: boolean; is_deleted: boolean }) | null };
 
 /** Grid row of a client; a client with more than one GSTIN gets a row per GSTIN. */
@@ -71,25 +84,6 @@ const CAPACITY_COLUMNS: { key: "not_started" | "in_progress" | "waiting_on_clien
   { key: "ready_for_review", label: "Ready for review" },
 ];
 
-/** Open tasks of the whole firm (assignee, status, due date) for the capacity card. */
-async function openTasksForCapacity(supabase: Awaited<ReturnType<typeof createClient>>) {
-  const out: CapacityTask[] = [];
-  for (let from = 0; from < 10_000; from += 1000) {
-    const { data, error } = await supabase
-      .from("tasks")
-      .select("assigned_to, status, due_date")
-      .eq("is_deleted", false)
-      .in("status", OPEN_STATUSES)
-      .order("id")
-      .range(from, from + 999)
-      .returns<CapacityTask[]>();
-    if (error) return { rows: out, error: error.message };
-    out.push(...(data ?? []));
-    if (!data || data.length < 1000) break;
-  }
-  return { rows: out, error: null as string | null };
-}
-
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default async function DashboardPage({
@@ -99,106 +93,57 @@ export default async function DashboardPage({
 }) {
   const today = todayIst();
   const supabase = await createClient();
+  const params = await searchParams;
 
-  // The login check and everything that does not depend on the chosen
-  // compliance, in parallel. Row Level Security limits what staff get back.
-  const sessionP = requireSession();
-  const [session, params, summaryRes, users, { types }, followUpsRes, stuckRes, reviewRes, capacityRes, tags] = await Promise.all([
-    sessionP,
-    searchParams,
-    supabase.rpc("dashboard_summary", { p_today: today }),
-    userOptions(),
-    listComplianceTypes(supabase),
-    supabase
-      .from("tasks")
-      .select("id, title, next_follow_up_on, assigned_to, clients(name)")
-      .eq("is_deleted", false)
-      .eq("status", "waiting_on_client")
-      .lte("next_follow_up_on", today)
-      .order("next_follow_up_on")
-      .order("title")
-      .limit(20)
-      .returns<FollowUpRow[]>(),
-    // Work that has not moved for a while (same rule as the "Stuck" task filter).
-    supabase
-      .from("tasks")
-      .select(ATTENTION_COLUMNS, { count: "exact" })
-      .eq("is_deleted", false)
-      .or(stuckFilter(today))
-      .order("status_changed_at")
-      .limit(8)
-      .returns<AttentionRow[]>(),
-    // Ready for review by me (or with no reviewer): same rule as "For my review".
-    sessionP.then((s) =>
-      supabase
-        .from("tasks")
-        .select(ATTENTION_COLUMNS, { count: "exact" })
-        .eq("is_deleted", false)
-        .eq("status", "ready_for_review")
-        .or(`reviewer_id.eq.${s.user.id},reviewer_id.is.null`)
-        .order("status_changed_at")
-        .limit(8)
-        .returns<AttentionRow[]>(),
-    ),
-    // Team capacity: only for those who see every task.
-    sessionP.then((s) => (can(s, "tasks_all") ? openTasksForCapacity(supabase) : null)),
-    firmTags(),
-  ]);
-  const { user } = session;
-  const isManager = can(session, "tasks_all");
-  const summary: DashboardSummary = (summaryRes.data as DashboardSummary | null) ?? EMPTY_SUMMARY;
-  const userName = new Map(users.map((u) => [u.id, u.name]));
-
-  // Compliance-wise grid (D2): GSTR-3B for this financial year unless chosen.
-  const gridTypes = types.filter((t) => t.frequency !== "one-time");
-  const ct =
-    gridTypes.find((t) => t.id === one(params.ct)) ?? gridTypes.find((t) => t.code === "GSTR3B") ?? gridTypes[0] ?? null;
+  // The grid's year (this financial year unless chosen) and its periods for
+  // each kind of compliance, so the database can pick the right ones.
   const thisFy = fyStartYear(today);
   const fyChoices = [thisFy - 1, thisFy, thisFy + 1];
   const fyParam = Number.parseInt(one(params.fy), 10);
   const fy = fyChoices.includes(fyParam) ? fyParam : thisFy;
+  const labels = (f: Parameters<typeof periodsForFy>[0], a?: "FY" | "AY") => periodsForFy(f, fy, a).map((p) => p.label);
+  const ctParam = one(params.ct);
+
+  // Two requests, side by side: the login check and everything the dashboard
+  // shows (dashboard_data in 0019_page_data.sql). Row Level Security limits
+  // what staff get back.
+  const [session, res] = await Promise.all([
+    requireSession(),
+    supabase.rpc("dashboard_data", {
+      p_today: today,
+      p_ct: /^[0-9a-f-]{36}$/i.test(ctParam) ? ctParam : null,
+      p_periods: {
+        monthly: labels("monthly"),
+        quarterly: labels("quarterly"),
+        "half-yearly": labels("half-yearly"),
+        FY: labels("annual", "FY"),
+        AY: labels("annual", "AY"),
+      },
+      p_stuck: stuckCutoffs(today),
+    }),
+  ]);
+  const data = (res.data as DashboardData | null) ?? null;
+  const { user } = session;
+  const isManager = can(session, "tasks_all");
+  const summary: DashboardSummary = data?.summary ?? EMPTY_SUMMARY;
+  const users = data?.users ?? [];
+  const types = data?.types ?? [];
+  const tags = data?.tags ?? [];
+  const userName = new Map(users.map((u) => [u.id, u.name]));
+
+  // Compliance-wise grid (D2): GSTR-3B for this financial year unless chosen
+  // (the database picked it by the same rule).
+  const gridTypes = types.filter((t) => t.frequency !== "one-time");
+  const ct = gridTypes.find((t) => t.id === data?.ct) ?? null;
   // Grid for the clients with one tag only (e.g. "Family returns").
   const gridTag = cleanTag(one(params.tag));
   const tagged = (c: { tags?: string[] } | null) => !gridTag || !!c?.tags?.includes(gridTag);
 
   let grid: ReturnType<typeof buildGrid> | null = null;
-  let gridError: string | null = null;
-  if (ct) {
+  if (ct && data) {
     const periods = periodsForFy(ct.frequency, fy, ct.annual_label).map((p) => p.label);
-    const fetchTasks = async () => {
-      const out: GridTaskRow[] = [];
-      for (let from = 0; from < 10_000; from += 1000) {
-        const { data, error } = await supabase
-          .from("tasks")
-          .select("id, client_id, period_label, status, due_date, gstin, clients(name, client_code, gstins, gstin_info, tags)")
-          .eq("is_deleted", false)
-          .eq("compliance_type_id", ct.id)
-          .in("period_label", periods)
-          .order("id")
-          .range(from, from + 999)
-          .returns<GridTaskRow[]>();
-        if (error) return { rows: out, error: error.message };
-        out.push(...(data ?? []));
-        if (!data || data.length < 1000) break;
-      }
-      return { rows: out, error: null };
-    };
     // Staff see only their own tasks, so their grid lists only those clients.
-    const fetchMappings = async () => {
-      if (!isManager) return { rows: [] as MappingRow[], error: null };
-      const { data, error } = await supabase
-        .from("client_compliances")
-        .select("client_id, gstins, clients(name, client_code, active, is_deleted, gstins, gstin_info, tags)")
-        .eq("compliance_type_id", ct.id)
-        .eq("is_deleted", false)
-        .eq("active", true)
-        .limit(5000)
-        .returns<MappingRow[]>();
-      return { rows: data ?? [], error: error?.message ?? null };
-    };
-    const [tasksRes, mapRes] = await Promise.all([fetchTasks(), fetchMappings()]);
-    gridError = tasksRes.error ?? mapRes.error;
-    const clients: GridClient[] = mapRes.rows
+    const clients: GridClient[] = data.grid_mappings
       .filter((m) => m.clients && m.clients.active && !m.clients.is_deleted && tagged(m.clients))
       .flatMap((m) =>
         m.clients!.gstins.length > 1 && m.gstins.length
@@ -208,7 +153,7 @@ export default async function DashboardPage({
     grid = buildGrid({
       periods,
       clients,
-      tasks: tasksRes.rows.filter((t) => tagged(t.clients)).map((t) => ({ ...t, client: gridClient(t.client_id, t.clients, t.gstin) })),
+      tasks: data.grid_tasks.filter((t) => tagged(t.clients)).map((t) => ({ ...t, client: gridClient(t.client_id, t.clients, t.gstin) })),
       today,
     });
   }
@@ -230,12 +175,14 @@ export default async function DashboardPage({
     name: w.user_id ? (userName.get(w.user_id) ?? "Unknown") : "Not assigned",
     href: `/tasks?staff=${w.user_id ?? "none"}`,
   }));
-  const capacity = capacityRes ? buildCapacity({ users, tasks: capacityRes.rows, today, weekEnd: endOfWeek(today) }) : null;
+  const capacity = data?.capacity ? buildCapacity({ users, tasks: data.capacity, today, weekEnd: endOfWeek(today) }) : null;
   const overloaded = capacity?.rows.filter((r) => r.level === "heavy").length ?? 0;
-  const followUps = followUpsRes.data ?? [];
+  const followUps = data?.follow_ups ?? [];
   const canReview = can(session, "tasks_close");
-  const stuck = stuckRes.data ?? [];
-  const toReview = canReview ? (reviewRes.data ?? []) : [];
+  const stuck = data?.stuck.rows ?? [];
+  const toReview = canReview ? (data?.review.rows ?? []) : [];
+  const stuckCount = data?.stuck.count;
+  const reviewCount = data?.review.count;
   const attention = (rows: AttentionRow[], reviewList = false) => (
     <ul className="divide-y text-sm">
       {rows.map((t) => {
@@ -308,7 +255,7 @@ export default async function DashboardPage({
         </div>
       </section>
 
-      {summaryRes.error && <Alert tone="error">Could not load the dashboard counts: {summaryRes.error.message}</Alert>}
+      {res.error && <Alert tone="error">Could not load the dashboard: {res.error.message}</Alert>}
 
       {/* D1 + D5 */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5">
@@ -341,16 +288,16 @@ export default async function DashboardPage({
                   href="/tasks?due=review"
                   className="ml-1 rounded-full bg-sky-50 px-2 py-0.5 align-middle text-xs font-semibold text-sky-700 hover:bg-sky-100"
                 >
-                  {reviewRes.count ?? toReview.length}
+                  {reviewCount ?? toReview.length}
                 </Link>
               </CardTitle>
               <CardDescription>Prepared by the team. Open one to approve and file it, or send it back with a note.</CardDescription>
             </CardHeader>
             <CardContent>
               {toReview.length === 0 ? <p className="text-sm text-muted-foreground">Nothing waiting for you.</p> : attention(toReview, true)}
-              {(reviewRes.count ?? 0) > toReview.length && (
+              {(reviewCount ?? 0) > toReview.length && (
                 <Link href="/tasks?due=review" className="mt-2 inline-block text-sm text-primary hover:underline">
-                  See all {reviewRes.count}
+                  See all {reviewCount}
                 </Link>
               )}
             </CardContent>
@@ -364,20 +311,19 @@ export default async function DashboardPage({
                 href="/tasks?due=stuck"
                 className={cn(
                   "ml-1 rounded-full px-2 py-0.5 align-middle text-xs font-semibold",
-                  (stuckRes.count ?? 0) > 0 ? "bg-rose-50 text-rose-700 hover:bg-rose-100" : "bg-slate-100 text-slate-600",
+                  (stuckCount ?? 0) > 0 ? "bg-rose-50 text-rose-700 hover:bg-rose-100" : "bg-slate-100 text-slate-600",
                 )}
               >
-                {stuckRes.count ?? stuck.length}
+                {stuckCount ?? stuck.length}
               </Link>
             </CardTitle>
             <CardDescription>Open tasks whose status has not changed for a while, longest first.</CardDescription>
           </CardHeader>
           <CardContent>
-            {stuckRes.error && <Alert tone="error">Could not load stuck work: {stuckRes.error.message}</Alert>}
             {stuck.length === 0 ? <p className="text-sm text-muted-foreground">Nothing stuck. Everything is moving.</p> : attention(stuck)}
-            {(stuckRes.count ?? 0) > stuck.length && (
+            {(stuckCount ?? 0) > stuck.length && (
               <Link href="/tasks?due=stuck" className="mt-2 inline-block text-sm text-primary hover:underline">
-                See all {stuckRes.count}
+                See all {stuckCount}
               </Link>
             )}
           </CardContent>
@@ -518,7 +464,6 @@ export default async function DashboardPage({
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {capacityRes?.error && <Alert tone="error">Could not load team capacity: {capacityRes.error}</Alert>}
             {capacity.rows.length === 0 ? (
               <p className="text-sm text-muted-foreground">No active users yet.</p>
             ) : (
@@ -689,7 +634,6 @@ export default async function DashboardPage({
                   Show
                 </Button>
               </Form>
-              {gridError && <Alert tone="error">Could not load the grid: {gridError}</Alert>}
               {grid && grid.rows.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   {gridTag

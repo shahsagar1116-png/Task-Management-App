@@ -2,7 +2,7 @@ import Form from "next/form";
 import Link from "next/link";
 import { Avatar, Person } from "@/components/ui/avatar";
 import { MobileCollapse } from "@/components/ui/mobile-collapse";
-import { requireSession, can } from "@/lib/session";
+import { provisionalSession, requireSession, can } from "@/lib/session";
 import { CLIENT_TYPES, CLIENT_TYPE_LABELS } from "@/lib/clients";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -10,7 +10,8 @@ import { Input, Label, Select } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Alert } from "@/components/ui/alert";
 import { Tags } from "@/components/ui/tag";
-import { PAGE_SIZE, findClients, firmStaff, firmTags, parseFilters, type ClientFilters } from "./query";
+import { PAGE_SIZE, findClients, parseFilters, type ClientFilters } from "./query";
+import { pageLists } from "../page-lists";
 import { BulkTagForm } from "./bulk-tags";
 
 export const metadata = { title: "Clients" };
@@ -33,17 +34,33 @@ export default async function ClientsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  // Start the lists that don't depend on the login while the login is checked.
-  const staffP = firmStaff();
-  const tagsP = firmTags();
-  const [session, params] = await Promise.all([requireSession(), searchParams]);
+  // One round of requests: the login check, the pick lists (one request) and
+  // the client list all start together. The client list starts with filters
+  // read as if every option were allowed; if the person's real permissions
+  // change them (rare), it is fetched again.
+  const paramsP = searchParams;
+  const firstP = Promise.all([provisionalSession(), paramsP]).then(([p, params]) => {
+    if (!p) return null;
+    const f = parseFilters(params, p);
+    return findClients(f, { partner: true }).then((res) => ({ f, res }));
+  });
+  const [session, params, { staff, tags }, first] = await Promise.all([
+    requireSession(),
+    paramsP,
+    pageLists({ staff: true, tags: true }),
+    firstP,
+  ]);
   const canEdit = can(session, "clients_edit");
   const canExport = can(session, "clients_export");
   const canArchive = can(session, "clients_archive");
   const f = parseFilters(params, session);
   const deletedNotice = params.deleted === "1";
 
-  const [{ clients, count, error }, staff, tags] = await Promise.all([findClients(f, { partner: canArchive }), staffP, tagsP]);
+  const { clients, count, error } =
+    // (The "partner" option only changes the "All" view, which adds archived clients.)
+    first && JSON.stringify(first.f) === JSON.stringify(f) && (canArchive || f.status !== "all")
+      ? first.res
+      : await findClients(f, { partner: canArchive });
   const tagHref = (t: string) => filterUrl("/clients", f, { tag: t, page: 1 });
   // A tag in the address that no client has any more still shows in the box.
   const tagChoices = f.tag && !tags.some((t) => t.tag === f.tag) ? [...tags, { tag: f.tag, clients: 0 }] : tags;
