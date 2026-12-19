@@ -3,7 +3,15 @@ import { NextResponse, type NextRequest } from "next/server";
 
 // Pages anyone can open without signing in.
 // /api/cron checks its own secret (CRON_SECRET) instead of a login.
-const PUBLIC_PATHS = ["/login", "/forgot-password", "/auth/confirm", "/auth/signout", "/api/cron"];
+// /manifest.webmanifest lets Chrome and Edge offer "Install" (it holds no data).
+const PUBLIC_PATHS = [
+  "/login",
+  "/forgot-password",
+  "/auth/confirm",
+  "/auth/signout",
+  "/api/cron",
+  "/manifest.webmanifest",
+];
 
 // Spec Section 9: a session ends 12 hours after the user signed in.
 const MAX_SESSION_SECONDS = 12 * 60 * 60;

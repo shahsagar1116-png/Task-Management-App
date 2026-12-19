@@ -9,6 +9,9 @@ export const metadata: Metadata = {
   title: "Task Management · Sagar B Shah & Associates",
   description: "Compliance task tracker",
   robots: { index: false, follow: false },
+  applicationName: "SBS Tasks",
+  appleWebApp: { capable: true, title: "SBS Tasks", statusBarStyle: "default" },
+  icons: { apple: "/icons/apple-icon-180.png" },
 };
 
 export const viewport: Viewport = {
