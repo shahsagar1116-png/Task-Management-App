@@ -113,12 +113,20 @@ export function hasFilters(f: TaskFilters) {
 }
 
 /**
- * Open tasks that have sat in one status for STUCK_AFTER_DAYS or more (by
- * India date, the same rule as stageAge in src/lib/tasks.ts).
+ * The "Stuck" cut-off for each open status: a task is stuck when it has sat in
+ * that status since before this moment (STUCK_AFTER_DAYS, by India date, the
+ * same rule as stageAge in src/lib/tasks.ts).
  */
+export function stuckCutoffs(today: string): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(STUCK_AFTER_DAYS).map(([status, n]) => [status, new Date(`${addDays(today, 1 - n)}T00:00:00+05:30`).toISOString()]),
+  );
+}
+
+/** Open tasks that are stuck (see stuckCutoffs), as a PostgREST "or" filter. */
 export function stuckFilter(today: string) {
-  return Object.entries(STUCK_AFTER_DAYS)
-    .map(([status, n]) => `and(status.eq.${status},status_changed_at.lt.${new Date(`${addDays(today, 1 - n)}T00:00:00+05:30`).toISOString()})`)
+  return Object.entries(stuckCutoffs(today))
+    .map(([status, at]) => `and(status.eq.${status},status_changed_at.lt.${at})`)
     .join(",");
 }
 

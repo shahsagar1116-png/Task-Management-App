@@ -476,8 +476,53 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   r = await as(M, `select public.remove_client_tag('${FR}') n`); check("remove takes tag off clients", r.rows?.[0]?.n === 1, r);
   r = await as(M, `select count(*)::int n from public.client_tags() where tag='Shah family'`); check("removed tag gone from list", r.rows?.[0]?.n === 0, r);
 }
+// one-request page data (0019_page_data.sql)
+{
+  r = await as(S, `select public.app_context() c`);
+  let c = r.rows?.[0]?.c;
+  check("app_context gives the person", c?.user?.id === S && c.user.role === "staff" && c.firm_name === "Firm A", r);
+  check("app_context permissions match my_permissions", JSON.stringify(c?.perms) === JSON.stringify((await as(S, `select public.my_permissions() p`)).rows[0].p), c);
+  const unread = (await as(S, `select count(*)::int n from notifications where not is_deleted and read_at is null`)).rows[0].n;
+  check("app_context unread count is own notices", c?.unread === unread, { c, unread });
+  r = await as(P, `select public.app_context() c`); check("partner context", r.rows?.[0]?.c?.user?.role === "partner", r);
+  r = await as(O, `select public.app_context() c`); check("other firm context", r.rows?.[0]?.c?.firm_name === "Firm B", r);
+  r = await as('55555555-5555-5555-5555-555555555555', `select public.app_context() c`); check("no context for unknown login", r.rows?.[0]?.c === null, r);
+
+  r = await as(M, `select public.page_lists(true, true, true, true, true) l`);
+  const l = r.rows?.[0]?.l;
+  const n = async (sql) => (await as(M, sql)).rows[0].n;
+  check("page_lists users", l?.users?.length === await n(`select count(*)::int n from users where not is_deleted`), l?.users);
+  check("page_lists staff has email", l?.staff?.length === l?.users?.length && !!l?.staff?.[0]?.email, l?.staff);
+  check("page_lists active clients", l?.clients?.length === await n(`select count(*)::int n from clients where not is_deleted and active`), l?.clients?.length);
+  check("page_lists tags", l?.tags?.length === await n(`select count(*)::int n from public.client_tags()`), l?.tags);
+  check("page_lists types A to Z", l?.types?.length === await n(`select count(*)::int n from compliance_types where not is_deleted`), l?.types?.length);
+  r = await as(M, `select public.page_lists(true) l`); check("page_lists only what is asked", r.rows?.[0]?.l?.clients === null && Array.isArray(r.rows?.[0]?.l?.users), r);
+  r = await as(O, `select public.page_lists(true, true, true, true) l`); check("page_lists other firm isolated", r.rows?.[0]?.l?.clients?.length === 0 && r.rows[0].l.users.length === 1, r);
+
+  const months = JSON.stringify(["Apr-2026","May-2026","Jun-2026","Jul-2026","Aug-2026","Sep-2026","Oct-2026","Nov-2026","Dec-2026","Jan-2027","Feb-2027","Mar-2027"]);
+  const stuck = JSON.stringify({ not_started: "2099-01-01T00:00:00Z", in_progress: "2099-01-01T00:00:00Z", waiting_on_client: "2099-01-01T00:00:00Z", ready_for_review: "2099-01-01T00:00:00Z" });
+  const DASH = (ct) => `select public.dashboard_data('2026-12-19', ${ct}, '{"monthly": ${months}}'::jsonb, '${stuck}'::jsonb) d`;
+  r = await as(M, DASH("null")); let d = r.rows?.[0]?.d;
+  check("dashboard grid defaults to GSTR-3B", d?.ct === G3B, r);
+  check("dashboard summary included", JSON.stringify(d?.summary) === JSON.stringify((await as(M, `select public.dashboard_summary('2026-12-19') s`)).rows[0].s), d?.summary);
+  const open = await n(`select count(*)::int n from tasks where not is_deleted and status in ('not_started','waiting_on_client','in_progress','ready_for_review')`);
+  check("dashboard stuck counts every open task with far cut-offs", d?.stuck?.count === open && d.stuck.rows.length === Math.min(8, open), d?.stuck);
+  check("dashboard capacity for managers", d?.capacity?.length === open, d?.capacity?.length);
+  check("dashboard grid tasks are GSTR-3B of the year", d?.grid_tasks?.length === await n(`select count(*)::int n from tasks where not is_deleted and compliance_type_id='${G3B}' and period_label = any(array(select jsonb_array_elements_text('${months}'::jsonb)))`), d?.grid_tasks?.length);
+  check("dashboard mappings for managers", d?.grid_mappings?.length === await n(`select count(*)::int n from client_compliances where compliance_type_id='${G3B}' and not is_deleted and active`), d?.grid_mappings?.length);
+  const review = await n(`select count(*)::int n from tasks where not is_deleted and status='ready_for_review' and (reviewer_id='${M}' or reviewer_id is null)`);
+  check("dashboard review list is mine or no reviewer", d?.review?.count === review, d?.review);
+  r = await as(M, DASH(`'${CT}'`)); check("dashboard grid picks the chosen compliance", r.rows?.[0]?.d?.ct === CT, r.rows?.[0]?.d?.ct);
+  r = await as(M, DASH(`'00000000-0000-0000-0000-000000000000'`)); check("unknown compliance falls back to GSTR-3B", r.rows?.[0]?.d?.ct === G3B, r);
+  r = await as(S, DASH("null")); d = r.rows?.[0]?.d;
+  const mine = (await as(S, `select count(*)::int n from tasks where not is_deleted and status in ('not_started','waiting_on_client','in_progress','ready_for_review')`)).rows[0].n;
+  check("staff dashboard: no capacity or mappings", d?.capacity === null && d?.grid_mappings?.length === 0, d);
+  check("staff dashboard: only own stuck tasks", d?.stuck?.count === mine, { got: d?.stuck?.count, mine });
+  r = await as(O, DASH("null")); check("other firm dashboard empty", r.rows?.[0]?.d?.stuck?.count === 0 && r.rows[0].d.follow_ups.length === 0, r);
+}
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);
 r = await as(S2, `select count(*)::int n from users`); check("inactive user sees nothing", r.rows?.[0].n === 0, r);
+r = await as(S2, `select public.app_context() c`); check("inactive user gets no context", r.rows?.[0]?.c === null, r);
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

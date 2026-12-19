@@ -1,19 +1,20 @@
 import Link from "next/link";
 import { requireSession, can } from "@/lib/session";
-import { createClient } from "@/lib/supabase/server";
-import { listComplianceTypes } from "@/lib/compliance-db";
 import { defaultStartPeriod, periodOptions } from "@/lib/compliance";
-import { clientOptions, userOptions } from "../query";
+import { clientOptions } from "../query";
+import { pageLists } from "../../page-lists";
 import { gstinName } from "@/lib/gst";
 import { TaskForm } from "./task-form";
 
 export const metadata = { title: "New task" };
 
 export default async function NewTaskPage({ searchParams }: { searchParams: Promise<{ client?: string }> }) {
-  const session = await requireSession();
-  const { client } = await searchParams;
-  const supabase = await createClient();
-  const [clients, users, { types }] = await Promise.all([clientOptions({ gstins: true }), userOptions(), listComplianceTypes(supabase)]);
+  const [session, { client }, clients, { users, types }] = await Promise.all([
+    requireSession(),
+    searchParams,
+    clientOptions({ gstins: true }),
+    pageLists({ users: true, types: true }),
+  ]);
   const active = users.filter((u) => u.active);
 
   return (

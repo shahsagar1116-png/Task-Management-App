@@ -8,7 +8,6 @@ import { MobileNav } from "./mobile-nav";
 import { UserMenu } from "./user-menu";
 import { SidebarFrame, SidebarToggle } from "./sidebar";
 import { SIDEBAR_COOKIE } from "@/lib/sidebar";
-import { unreadNoticeCount } from "@/lib/notifications";
 import { Avatar } from "@/components/ui/avatar";
 import {
   IconBell,
@@ -49,9 +48,9 @@ function longDate(iso: string) {
 }
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const [session, unread, cookieStore] = await Promise.all([requireSession(), unreadNoticeCount(), cookies()]);
+  const [session, cookieStore] = await Promise.all([requireSession(), cookies()]);
   const collapsed = cookieStore.get(SIDEBAR_COOKIE)?.value === "closed";
-  const { user, firmName } = session;
+  const { user, firmName, unread } = session;
   const isManager = can(session, "tasks_all");
 
   const groups = [

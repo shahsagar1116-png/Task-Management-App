@@ -5,20 +5,20 @@ import { CLIENT_COLUMNS, type Client } from "@/lib/clients";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NotAllowed } from "../../../not-allowed";
 import { ClientForm } from "../../client-form";
-import { firmStaff, firmTags } from "../../query";
+import { pageLists } from "../../../page-lists";
 
 export const metadata = { title: "Edit client" };
 
 export default async function EditClientPage({ params }: { params: Promise<{ id: string }> }) {
-  const listsP = Promise.all([firmStaff(), firmTags()]);
-  const [session, { id }] = await Promise.all([requireSession(), params]);
-  if (!can(session, "clients_edit")) return <NotAllowed who="someone allowed to add and edit clients" />;
-
+  // Everything at once, with the login check (Row Level Security keeps it safe).
+  const { id } = await params;
   const supabase = await createClient();
-  const [{ data: c }, [staff, tags]] = await Promise.all([
+  const [session, { data: c }, { staff, tags }] = await Promise.all([
+    requireSession(),
     supabase.from("clients").select(CLIENT_COLUMNS).eq("id", id).eq("is_deleted", false).maybeSingle<Client>(),
-    listsP,
+    pageLists({ staff: true, tags: true }),
   ]);
+  if (!can(session, "clients_edit")) return <NotAllowed who="someone allowed to add and edit clients" />;
   if (!c) notFound();
 
   return (
