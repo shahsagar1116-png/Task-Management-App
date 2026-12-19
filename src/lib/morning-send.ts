@@ -46,7 +46,7 @@ export async function sendMorningEmails(
         result.skipped++;
         continue;
       }
-      const res = await sendEmail({ to: m.to, subject: m.subject, text: m.text, replyTo: firm.email, fromName: firm.name });
+      const res = await sendEmail({ to: m.to, subject: m.subject, text: m.text, html: m.html, replyTo: firm.email, fromName: firm.name });
       await supabase
         .from("morning_email_log")
         .update(res.ok ? { status: "sent", sent_to: res.sentTo } : { status: "failed", error: res.error })
