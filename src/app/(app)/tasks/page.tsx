@@ -1,6 +1,6 @@
 import Form from "next/form";
 import Link from "next/link";
-import { MobileCollapse } from "@/components/ui/mobile-collapse";
+import { FilterBar } from "@/components/ui/filter-bar";
 import { provisionalSession, requireSession, can } from "@/lib/session";
 import { fyStartYear, periodsForFy, todayIst } from "@/lib/compliance";
 import { CLOSED_STATUSES, OPEN_STATUSES, TASK_STATUSES, TASK_STATUS_LABELS, STUCK_AFTER_DAYS, stageAge, type TaskStatus } from "@/lib/tasks";
@@ -16,6 +16,7 @@ import {
   hasFilters,
   parseFilters,
   taskListUrl,
+  type TaskFilters,
   type TaskRow,
 } from "./query";
 import { TaskTable, type TableRow } from "./task-table";
@@ -94,6 +95,36 @@ export default async function TasksPage({
     ...(seesAll ? [{ label: "Not assigned", changes: { status: "open" as const, due: "" as const, staff: "none" } }] : []),
   ];
 
+  // Filters set in the (closed) Filters panel, shown as removable chips so
+  // nothing hidden is forgotten. Status and Due are left out when a quick
+  // button above already shows them.
+  const quickActive = quick.some((q) => taskListUrl(f, { ...q.changes, page: 1 }) === taskListUrl(f, { page: 1 }));
+  const dueLabels: Record<string, string> = {
+    overdue: "Overdue",
+    week: "Due this week",
+    soon: "Due in next 3 days",
+    followup: "Follow-up due today",
+    done: "Completed this month",
+    review: "For my review",
+    stuck: "Stuck",
+  };
+  const statusLabel = (s: TaskFilters["status"]) =>
+    s === "closed" ? "All closed" : s === "all" ? "Everything" : s === "open" ? "All open" : TASK_STATUS_LABELS[s];
+  const activeFilters: { label: string; remove: Partial<TaskFilters> }[] = [
+    ...(!quickActive && f.status !== "open" ? [{ label: `Status: ${statusLabel(f.status)}`, remove: { status: "open" as const } }] : []),
+    ...(!quickActive && f.due ? [{ label: dueLabels[f.due], remove: { due: "" as const } }] : []),
+    ...(f.staff && !(quickActive && f.staff === "none")
+      ? [{ label: `Assigned to: ${f.staff === "none" ? "Not assigned" : (userName.get(f.staff) ?? "Someone")}`, remove: { staff: "" } }]
+      : []),
+    ...(f.client ? [{ label: `Client: ${clients.find((c) => c.id === f.client)?.name ?? "One client"}`, remove: { client: "" } }] : []),
+    ...(f.tag ? [{ label: `Tag: ${f.tag}`, remove: { tag: "" } }] : []),
+    ...(f.compliance
+      ? [{ label: f.compliance === "adhoc" ? "Ad-hoc tasks" : (types.find((t) => t.id === f.compliance)?.name ?? "Compliance"), remove: { compliance: "" } }]
+      : []),
+    ...(f.period ? [{ label: `Period: ${f.period}`, remove: { period: "" } }] : []),
+    ...(f.deleted ? [{ label: "Archived shown", remove: { deleted: false } }] : []),
+  ];
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -144,131 +175,167 @@ export default async function TasksPage({
         })}
       </div>
 
-      <MobileCollapse label="Search and filters">
       <Card>
-        <CardContent className="pt-6">
-          <Form key={JSON.stringify(params)} action="/tasks" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <CardContent className="p-3 sm:p-4">
+          <Form key={JSON.stringify(params)} action="/tasks">
             {f.view === "board" && <input type="hidden" name="view" value="board" />}
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="q">Search title</Label>
-              <Input id="q" name="q" defaultValue={f.q} placeholder="e.g. GSTR-3B, notice or a GSTIN" />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="status">Status</Label>
-              <Select id="status" name="status" defaultValue={f.status}>
-                <option value="open">All open</option>
-                {TASK_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {TASK_STATUS_LABELS[s]}
-                  </option>
-                ))}
-                <option value="closed">All closed</option>
-                <option value="all">Everything</option>
-              </Select>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="due">Due</Label>
-              <Select id="due" name="due" defaultValue={f.due}>
-                <option value="">Any time</option>
-                <option value="overdue">Overdue</option>
-                <option value="week">Due this week</option>
-                <option value="soon">Due in next 3 days</option>
-                <option value="followup">Follow-up due today</option>
-                <option value="done">Completed this month</option>
-                <option value="review">For my review</option>
-                <option value="stuck">Stuck (no movement for days)</option>
-              </Select>
-            </div>
-            {seesAll && (
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="staff">Assigned to</Label>
-                <Select id="staff" name="staff" defaultValue={f.staff}>
-                  <option value="">Anyone</option>
-                  <option value="none">Not assigned</option>
-                  {users.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name}
-                      {u.active ? "" : " (inactive)"}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            )}
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="client">Client</Label>
-              <Select id="client" name="client" defaultValue={f.client}>
-                <option value="">All clients</option>
-                {clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                    {c.client_code ? ` (${c.client_code})` : ""}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="tag">Client tag</Label>
-              <Select id="tag" name="tag" defaultValue={f.tag}>
-                <option value="">Any tag</option>
-                {f.tag && !tags.some((t) => t.tag === f.tag) && <option value={f.tag}>{f.tag}</option>}
-                {tags.map((t) => (
-                  <option key={t.tag} value={t.tag}>
-                    {t.tag}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="compliance">Compliance</Label>
-              <Select id="compliance" name="compliance" defaultValue={f.compliance}>
-                <option value="">All</option>
-                <option value="adhoc">Ad-hoc tasks (no compliance)</option>
-                {types.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="period">Period</Label>
-              <Select id="period" name="period" defaultValue={f.period}>
-                <option value="">All periods</option>
-                {f.period && !knownPeriod && <option value={f.period}>{f.period}</option>}
-                {periodGroups.map(([label, list]) => (
-                  <optgroup key={label} label={label}>
-                    {list.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
+            <FilterBar
+              activeCount={activeFilters.length}
+              bar={
+                <>
+                  <Input
+                    id="q"
+                    name="q"
+                    defaultValue={f.q}
+                    aria-label="Search title"
+                    placeholder="Search title, e.g. GSTR-3B, notice or a GSTIN"
+                    className="min-w-0 flex-1 basis-56"
+                  />
+                  <Button type="submit">Search</Button>
+                </>
+              }
+              end={
+                <>
+                  {(hasFilters(f) || f.q) && (
+                    <Link href={f.view === "board" ? "/tasks?view=board" : "/tasks"} className={buttonVariants({ variant: "ghost" })}>
+                      Clear
+                    </Link>
+                  )}
+                  <span className="ml-auto text-sm text-muted-foreground">
+                    {count === 0
+                      ? "No tasks"
+                      : f.view === "board"
+                        ? `${count} task${count === 1 ? "" : "s"}${count > BOARD_LIMIT ? ` (first ${BOARD_LIMIT} shown)` : ""}`
+                        : `Showing ${(f.page - 1) * PAGE_SIZE + 1}–${Math.min(count, f.page * PAGE_SIZE)} of ${count}`}
+                  </span>
+                </>
+              }
+              panel={
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="status">Status</Label>
+                  <Select id="status" name="status" defaultValue={f.status}>
+                    <option value="open">All open</option>
+                    {TASK_STATUSES.map((s) => (
+                      <option key={s} value={s}>
+                        {TASK_STATUS_LABELS[s]}
                       </option>
                     ))}
-                  </optgroup>
+                    <option value="closed">All closed</option>
+                    <option value="all">Everything</option>
+                  </Select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="due">Due</Label>
+                  <Select id="due" name="due" defaultValue={f.due}>
+                    <option value="">Any time</option>
+                    <option value="overdue">Overdue</option>
+                    <option value="week">Due this week</option>
+                    <option value="soon">Due in next 3 days</option>
+                    <option value="followup">Follow-up due today</option>
+                    <option value="done">Completed this month</option>
+                    <option value="review">For my review</option>
+                    <option value="stuck">Stuck (no movement for days)</option>
+                  </Select>
+                </div>
+                {seesAll && (
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="staff">Assigned to</Label>
+                    <Select id="staff" name="staff" defaultValue={f.staff}>
+                      <option value="">Anyone</option>
+                      <option value="none">Not assigned</option>
+                      {users.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name}
+                          {u.active ? "" : " (inactive)"}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                )}
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="client">Client</Label>
+                  <Select id="client" name="client" defaultValue={f.client}>
+                    <option value="">All clients</option>
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                        {c.client_code ? ` (${c.client_code})` : ""}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="tag">Client tag</Label>
+                  <Select id="tag" name="tag" defaultValue={f.tag}>
+                    <option value="">Any tag</option>
+                    {f.tag && !tags.some((t) => t.tag === f.tag) && <option value={f.tag}>{f.tag}</option>}
+                    {tags.map((t) => (
+                      <option key={t.tag} value={t.tag}>
+                        {t.tag}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="compliance">Compliance</Label>
+                  <Select id="compliance" name="compliance" defaultValue={f.compliance}>
+                    <option value="">All</option>
+                    <option value="adhoc">Ad-hoc tasks (no compliance)</option>
+                    {types.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="period">Period</Label>
+                  <Select id="period" name="period" defaultValue={f.period}>
+                    <option value="">All periods</option>
+                    {f.period && !knownPeriod && <option value={f.period}>{f.period}</option>}
+                    {periodGroups.map(([label, list]) => (
+                      <optgroup key={label} label={label}>
+                        {list.map((p) => (
+                          <option key={p} value={p}>
+                            {p}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </Select>
+                </div>
+                {can(session, "tasks_archive") && (
+                  <label className="flex items-end gap-2 pb-2 text-sm">
+                    <input type="checkbox" name="deleted" value="1" defaultChecked={f.deleted} />
+                    Show archived tasks
+                  </label>
+                )}
+                  <div className="flex items-end sm:col-span-2 lg:col-span-4">
+                    <Button type="submit">Apply filters</Button>
+                  </div>
+                </div>
+              }
+            />
+            {activeFilters.length > 0 && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-muted-foreground">Filtered by:</span>
+                {activeFilters.map((a) => (
+                  <Link
+                    key={a.label}
+                    href={taskListUrl(f, { ...a.remove, page: 1 })}
+                    title="Remove this filter"
+                    className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 font-medium text-indigo-700 ring-1 ring-inset ring-indigo-100 hover:bg-indigo-100"
+                  >
+                    {a.label}
+                    <span aria-hidden className="text-indigo-400">×</span>
+                  </Link>
                 ))}
-              </Select>
-            </div>
-            {can(session, "tasks_archive") && (
-              <label className="flex items-end gap-2 pb-2 text-sm">
-                <input type="checkbox" name="deleted" value="1" defaultChecked={f.deleted} />
-                Show archived tasks
-              </label>
+              </div>
             )}
-            <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-4">
-              <Button type="submit">Search</Button>
-              <Link href={f.view === "board" ? "/tasks?view=board" : "/tasks"} className={buttonVariants({ variant: "ghost" })}>
-                Clear
-              </Link>
-              <span className="ml-auto text-sm text-muted-foreground">
-                {count === 0
-                  ? "No tasks"
-                  : f.view === "board"
-                    ? `${count} task${count === 1 ? "" : "s"}${count > BOARD_LIMIT ? ` (first ${BOARD_LIMIT} shown)` : ""}`
-                    : `Showing ${(f.page - 1) * PAGE_SIZE + 1}–${Math.min(count, f.page * PAGE_SIZE)} of ${count}`}
-              </span>
-            </div>
           </Form>
         </CardContent>
       </Card>
-      </MobileCollapse>
 
       {f.due === "stuck" && (
         <Alert tone="info">
