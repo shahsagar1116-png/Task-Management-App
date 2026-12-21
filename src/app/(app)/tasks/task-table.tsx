@@ -194,7 +194,7 @@ export function TaskTable({
       </div>
 
       <div className="hidden overflow-x-auto rounded-2xl border border-slate-200/70 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)] sm:block">
-        <table className="w-full min-w-[1040px] text-left text-sm">
+        <table className="w-full min-w-[860px] text-left text-sm">
           <thead className="border-b bg-muted/50 text-muted-foreground">
             <tr>
               <th className="w-10 px-3 py-2">
@@ -208,8 +208,8 @@ export function TaskTable({
               <th className="px-3 py-3 font-medium">Task</th>
               <th className="px-3 py-3 font-medium">Client</th>
               <th className="px-3 py-3 font-medium">Period</th>
-              <th className="px-3 py-3 font-medium">Status</th>
               <th className="px-3 py-3 font-medium">Due date</th>
+              <th className="px-3 py-3 font-medium">Status</th>
               <th className="px-3 py-3 font-medium">Assigned to</th>
             </tr>
           </thead>
@@ -230,10 +230,10 @@ export function TaskTable({
                 </td>
                 <td className="px-3 py-2.5">
                   {r.client && (
-                    <span className="flex items-center gap-2">
-                      <Avatar name={r.client} size="sm" square className="rounded-lg" />
+                    <span className="flex min-w-[10rem] max-w-[16rem] items-center gap-2">
+                      <Avatar name={r.client} size="sm" square className="shrink-0 rounded-lg" />
                       {r.clientId ? (
-                        <Link href={`/clients/${r.clientId}`} className="whitespace-nowrap hover:underline">
+                        <Link href={`/clients/${r.clientId}`} className="hover:underline">
                           {r.client}
                         </Link>
                       ) : (
@@ -244,13 +244,13 @@ export function TaskTable({
                 </td>
                 <td className="px-3 py-2 whitespace-nowrap">{r.period}</td>
                 <td className="px-3 py-2.5">
+                  <DueDate due={r.due} status={r.status} today={today} />
+                </td>
+                <td className="px-3 py-2.5">
                   <StatusBadge status={r.status} />
                   <div className="mt-0.5 pl-1">
                     <StageAge stage={r.stage} status={r.status} />
                   </div>
-                </td>
-                <td className="px-3 py-2.5">
-                  <DueDate due={r.due} status={r.status} today={today} />
                 </td>
                 <td className="px-3 py-2.5 whitespace-nowrap">
                   <Person name={r.assignee} muted={r.assignee === "Not assigned"} />
