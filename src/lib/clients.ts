@@ -328,7 +328,7 @@ export function checkClient(input: ClientInput, staffList: StaffRef[]): CheckRes
   if (typeText) {
     type = parseClientType(typeText);
     if (!type) errors.push(`Type "${typeText}" is not known. Use Individual, HUF, Firm, LLP, Company or Trust.`);
-    else if (panType && panType !== type)
+    else if (panType && panType !== type && !(type === "llp" && panType === "firm")) // LLP PANs carry F
       warnings.push(`Type is ${CLIENT_TYPE_LABELS[type]} but the PAN looks like a ${CLIENT_TYPE_LABELS[panType]}.`);
   } else if (panType) {
     type = panType;

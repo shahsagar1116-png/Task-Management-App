@@ -3,7 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 
 async function signOut(request: NextRequest) {
   const supabase = await createClient();
-  await supabase.auth.signOut();
+  // This device only: signing out at the office must not sign out the phone.
+  await supabase.auth.signOut({ scope: "local" });
   const target = request.nextUrl.clone();
   target.pathname = "/login";
   target.search = "";

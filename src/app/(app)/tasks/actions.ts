@@ -341,7 +341,13 @@ export async function setTaskDeleted(fd: FormData): Promise<void> {
   const session = await getSession();
   if (!session || !can(session, "tasks_archive") || !UUID.test(id)) redirect("/tasks");
   const supabase = await createClient();
-  await supabase.from("tasks").update({ is_deleted: deleted }).eq("id", id);
+  const { error } = await supabase.from("tasks").update({ is_deleted: deleted }).eq("id", id);
+  if (error) {
+    const why = /duplicate key/.test(error.message)
+      ? "Another task for this client, compliance and period is already in the list, so this one stays archived."
+      : taskDbError(error.message);
+    redirect(`/tasks/${id}?error=${encodeURIComponent(why)}`);
+  }
   revalidatePath("/tasks");
   redirect(deleted ? "/tasks?removed=1" : `/tasks/${id}`);
 }

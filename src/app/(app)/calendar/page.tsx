@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { can, requireSession } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 import { todayIst } from "@/lib/compliance";
 import { formatDate } from "@/lib/format";
 import { addDays, type Priority, type TaskStatus } from "@/lib/tasks";
@@ -62,17 +63,18 @@ export default async function CalendarPage({
 
   // The login check, the people list and the tasks all start together.
   const supabase = await createClient();
-  const fetchTasks = (staff: string) => {
-    let q = supabase
-      .from("tasks")
-      .select("id, title, status, priority, due_date, assigned_to, clients(name)")
-      .eq("is_deleted", false)
-      .gte("due_date", from)
-      .lte("due_date", to);
-    if (staff === "none") q = q.is("assigned_to", null);
-    else if (staff) q = q.eq("assigned_to", staff);
-    return q.order("due_date").order("title").limit(5000).returns<CalTask[]>();
-  };
+  const fetchTasks = (staff: string) =>
+    fetchAll<CalTask>(() => {
+      let q = supabase
+        .from("tasks")
+        .select("id, title, status, priority, due_date, assigned_to, clients(name)")
+        .eq("is_deleted", false)
+        .gte("due_date", from)
+        .lte("due_date", to);
+      if (staff === "none") q = q.is("assigned_to", null);
+      else if (staff) q = q.eq("assigned_to", staff);
+      return q.order("due_date").order("title").order("id").returns<CalTask[]>();
+    }, 5000);
   const guess = staffParam === "none" || UUID.test(staffParam) ? staffParam : "";
   const [session, users, first] = await Promise.all([requireSession(), userOptions(), fetchTasks(guess)]);
   // Without "See all tasks" the database returns only the person's own tasks,
@@ -82,7 +84,7 @@ export default async function CalendarPage({
 
   const seesAll = can(session, "tasks_all");
   const staff = seesAll && (staffParam === "none" || UUID.test(staffParam)) ? staffParam : "";
-  const tasks = data ?? [];
+  const tasks = data;
   const byDay = groupByDay(tasks, today);
   const userName = new Map(users.map((u) => [u.id, u.name]));
   const showPerson = seesAll && !staff;

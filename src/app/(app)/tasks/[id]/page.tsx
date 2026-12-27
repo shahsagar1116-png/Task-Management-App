@@ -107,7 +107,7 @@ export default async function TaskPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ created?: string }>;
+  searchParams: Promise<{ created?: string; error?: string }>;
 }) {
   // The login check and every query below run at the same time (one wait, not
   // two or three in a row). Row Level Security still decides what comes back.
@@ -384,6 +384,7 @@ export default async function TaskPage({
       </section>
 
       {sp.created && <Alert tone="success">Task created.</Alert>}
+      {sp.error && <Alert tone="error">{sp.error}</Alert>}
       {sentBack && (
         <Alert tone="error">
           <span className="font-medium">Sent back for correction</span> by {sentBack.by} on {formatDate(istDate(sentBack.on))}
@@ -494,7 +495,7 @@ export default async function TaskPage({
               defaultOpen={pendingDocs.length > 0 && ["not_started", "waiting_on_client", "in_progress"].includes(t.status)}
             >
                 <FollowUpPanel
-                  key={`${t.status}|${pendingDocs.join("|")}`}
+                  key={pendingDocs.join("|")} // not the status: moving it would wipe the "Email sent" message
                   taskId={t.id}
                   templates={templates}
                   data={messageData}

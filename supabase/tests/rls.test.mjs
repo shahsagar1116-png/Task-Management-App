@@ -269,6 +269,8 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   r = await as(P, `update firms set auto_reminder_enabled=true, auto_reminder_days=3 where id='${firmA}' returning id`); check("partner turns on reminders", r.rows?.length === 1, r);
   // last contact on FU is today (the logs above), so not yet due; far in the future it is.
   const today = (await q(`select (now() at time zone 'Asia/Kolkata')::date::text d`)).rows[0].d;
+  rows = await due("2099-01-01"); check("no reminder when nothing is pending", !rows.some((x) => x.task_id === FU), rows);
+  await as(S, `insert into task_documents (task_id, document_name) values ('${FU}','Bank statement')`);
   rows = await due(today); check("no reminder right after a follow-up", !rows.some((x) => x.task_id === FU), rows);
   rows = await due("2099-01-01"); check("reminder due after N quiet days", rows.some((x) => x.task_id === FU && x.days === 3), rows);
   check("only Waiting on client tasks get reminders", !rows.some((x) => x.task_id === FU2), rows);
@@ -519,6 +521,78 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   check("staff dashboard: no capacity or mappings", d?.capacity === null && d?.grid_mappings?.length === 0, d);
   check("staff dashboard: only own stuck tasks", d?.stuck?.count === mine, { got: d?.stuck?.count, mine });
   r = await as(O, DASH("null")); check("other firm dashboard empty", r.rows?.[0]?.d?.stuck?.count === 0 && r.rows[0].d.follow_ups.length === 0, r);
+}
+// Fixes before go-live (0020)
+{
+  const G3B = (await q(`select id from compliance_types where code='GSTR3B' and firm_id='${firmA}'`)).rows[0].id;
+  const Q3B = (await q(`select id from compliance_types where code='GSTR3BQ' and firm_id='${firmA}'`)).rows[0].id;
+  await q(`insert into due_dates (firm_id, compliance_type_id, period_label, period_start, period_end, due_date) values
+    ('${firmA}','${G3B}','May-2031','2031-05-01','2031-05-31','2031-06-20'),
+    ('${firmA}','${Q3B}','Q1 FY 2031-32','2031-04-01','2031-06-30','2031-07-22')`);
+  const run = async (day) => (await as(M, `select * from public.generate_recurring_tasks(false, 30, '${day}')`));
+  const tasksOf = async (id) => (await q(`select gstin, title, due_date::text d, status from tasks where client_id='${id}' order by due_date, gstin`)).rows;
+  const A = "24AAAFS1234K1Z5", B = "24AAAFS1284K1ZX", K = "27AAAFS1234K1Z1";
+
+  check("one wrong character is a correction", (await q(`select public.gstin_is_correction('${A}','${B}') c`)).rows[0].c === true);
+  check("another state is not a correction", (await q(`select public.gstin_is_correction('${A}','${K}') c`)).rows[0].c === false);
+
+  // GSTIN added after the task was made, then corrected
+  let id = (await as(M, `insert into clients (name) values ('GSTIN later') returning id`)).rows[0].id;
+  await as(M, `insert into client_compliances (client_id, compliance_type_id) values ('${id}','${G3B}')`);
+  await run("2031-06-01");
+  let t = await tasksOf(id); check("task made without a GSTIN", t.length === 1 && t[0].gstin === null, t);
+  r = await as(M, `update clients set gstins='{${A}}' where id='${id}' returning id`); check("GSTIN added", r.rows?.length === 1, r);
+  await run("2031-06-01");
+  t = await tasksOf(id); check("adding a GSTIN makes no second task", t.length === 1 && t[0].gstin === A, t);
+  await as(M, `update tasks set status='in_progress' where client_id='${id}'`);
+  await as(M, `update tasks set status='filed', acknowledgement_no='AA1' where client_id='${id}'`);
+  await as(M, `update clients set gstins='{${B}}' where id='${id}'`);
+  await run("2031-06-01");
+  t = await tasksOf(id); check("correcting a GSTIN makes no second task, filed one follows", t.length === 1 && t[0].gstin === B && t[0].status === "filed", t);
+  r = (await q(`select gstins, active from client_compliances where client_id='${id}'`)).rows[0]; check("mapping follows the correction", r.gstins.length === 1 && r.gstins[0] === B && r.active, r);
+  await as(M, `update clients set gstins='{}' where id='${id}'`);
+  await run("2031-06-01");
+  t = await tasksOf(id); check("clearing the GSTIN makes no second task", t.length === 1, t);
+
+  // Two GSTINs: the QRMP one is removed
+  id = (await as(M, `insert into clients (name, gstins, gstin_info) values ('QRMP leaves','{${A},${K}}','{"${A}":{"scheme":"monthly"},"${K}":{"scheme":"qrmp"}}') returning id`)).rows[0].id;
+  await as(M, `insert into client_compliances (client_id, compliance_type_id) values ('${id}','${G3B}'), ('${id}','${Q3B}')`);
+  await as(M, `update clients set gstins='{${A}}' where id='${id}'`);
+  r = Object.fromEntries((await q(`select t.code, cc.active from client_compliances cc join compliance_types t on t.id=cc.compliance_type_id where client_id='${id}'`)).rows.map((x) => [x.code, x.active]));
+  check("removing the only QRMP GSTIN switches off the QRMP return only", r.GSTR3BQ === false && r.GSTR3B === true, r);
+  await run("2031-07-01");
+  t = await tasksOf(id); check("no QRMP task for the monthly GSTIN", t.length === 0, t);
+
+  // A GSTIN of a 24th state added later moves the open QRMP task's date
+  id = (await as(M, `insert into clients (name) values ('Delhi later') returning id`)).rows[0].id;
+  await as(M, `insert into client_compliances (client_id, compliance_type_id) values ('${id}','${Q3B}')`);
+  await run("2031-07-01");
+  await as(M, `update clients set gstins='{07AAAFS1234K1Z3}' where id='${id}'`);
+  t = await tasksOf(id); check("due date follows the state of the new GSTIN", t.length === 1 && t[0].d === "2031-07-24", t);
+
+  // A person who has left
+  await q(`update users set active=false where id='${S2}'`);
+  const mk = async (name, staff) => {
+    const c = (await as(M, `insert into clients (name, default_staff_id) values ('${name}', ${staff}) returning id`)).rows[0].id;
+    await q(`insert into client_compliances (firm_id, client_id, compliance_type_id, assigned_to) values ('${firmA}','${c}','${G3B}','${S2}')`);
+    return c;
+  };
+  const c1 = await mk("Left, has default", `'${S}'`), c2 = await mk("Left, no default", "null");
+  await run("2031-06-01");
+  check("task of a person who left goes to the default staff", (await q(`select assigned_to a from tasks where client_id='${c1}'`)).rows[0]?.a === S);
+  r = (await q(`select assigned_to a from tasks where client_id='${c2}'`)).rows; check("else it is unassigned", r.length === 1 && r[0].a === null, r);
+  await q(`update users set active=true where id='${S2}'`);
+
+  // Automatic reminders only while a document is pending
+  await q(`update firms set auto_reminder_enabled=true, auto_reminder_days=3 where id='${firmA}'`);
+  await q(`update clients set email='c@x.com' where id='${c1}'`);
+  const tk = (await q(`select id from tasks where client_id='${c1}'`)).rows[0].id;
+  await q(`update tasks set status='waiting_on_client', next_follow_up_on='2031-06-05' where id='${tk}'`);
+  const due = async () => (await q(`select task_id from public.due_auto_reminders('2031-06-20') where task_id='${tk}'`)).rows.length;
+  check("reminder while documents are pending", await due() === 1);
+  await q(`update task_documents set received=true where task_id='${tk}'`);
+  check("no reminder once everything is received", await due() === 0);
+  await q(`update firms set auto_reminder_enabled=false where id='${firmA}'`);
 }
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);

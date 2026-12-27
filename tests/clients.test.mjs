@@ -100,3 +100,8 @@ test("tags: several per client, tidied, no repeats", () => {
   assert.equal(matchHeader("Tags"), "tags");
   assert.equal(matchHeader("Group"), "tags");
 });
+
+test("an LLP's PAN has F as 4th letter, so no warning", () => {
+  assert.deepEqual(checkClient({ name: "Mehta LLP", type: "LLP", pan: "AAEFM1234K" }, staff).warnings, []);
+  assert.equal(checkClient({ name: "Mehta", type: "Company", pan: "AAEFM1234K" }, staff).warnings.length, 1);
+});

@@ -54,15 +54,18 @@ export async function importClients(_prev: ImportState, formData: FormData): Pro
 
   // Clients already in the app, to skip them instead of adding them twice.
   const existing: { client_code: string | null; name: string; pan: string | null }[] = [];
+  const archivedCodes: (string | null)[] = []; // never given to a new client
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase
       .from("clients")
-      .select("client_code, name, pan")
-      .eq("is_deleted", false)
+      .select("client_code, name, pan, is_deleted")
       .order("id")
       .range(from, from + 999);
     if (error) return { error: `Could not read existing clients: ${error.message}` };
-    existing.push(...(data ?? []));
+    for (const c of data ?? []) {
+      if (c.is_deleted) archivedCodes.push(c.client_code);
+      else existing.push(c);
+    }
     if (!data || data.length < 1000) break;
   }
   const existingCodes = new Set(existing.filter((c) => c.client_code).map((c) => c.client_code!.toLowerCase()));
@@ -100,7 +103,7 @@ export async function importClients(_prev: ImportState, formData: FormData): Pro
 
   // Save the new rows. Blank codes get the next free number.
   const nextCode = nextClientCode(
-    [...existing.map((c) => c.client_code), ...records.map((r) => r?.client_code ?? null)],
+    [...existing.map((c) => c.client_code), ...archivedCodes, ...records.map((r) => r?.client_code ?? null)],
     await firmCodeFormat(),
   );
   const toInsert = records

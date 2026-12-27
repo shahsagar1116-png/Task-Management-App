@@ -14,7 +14,7 @@ export async function generateTasksAction(): Promise<void> {
   const { types } = await listComplianceTypes(supabase);
   const fill = await fillCalendar(supabase, { firmId: session.user.firm_id, types });
   if (fill.error) redirect(`/tasks/generate?error=${encodeURIComponent(fill.error)}`);
-  const { tasks, error } = await generateTasks(supabase, { preview: false });
+  const { count, error } = await generateTasks(supabase, { preview: false });
   revalidatePath("/tasks");
-  redirect(error ? `/tasks/generate?error=${encodeURIComponent(error)}` : `/tasks/generate?created=${tasks.length}`);
+  redirect(error ? `/tasks/generate?error=${encodeURIComponent(error)}` : `/tasks/generate?created=${count}`);
 }
