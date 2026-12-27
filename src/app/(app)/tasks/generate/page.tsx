@@ -34,7 +34,7 @@ export default async function GenerateTasksPage({ searchParams }: { searchParams
   // Make sure the calendar has this and next year's dates before looking ahead.
   const { types } = await listComplianceTypes(supabase);
   const fill = await fillCalendar(supabase, { firmId: session.user.firm_id, types });
-  const [{ tasks, error }, { data: runs }] = await Promise.all([
+  const [{ tasks, count, error }, { data: runs }] = await Promise.all([
     generateTasks(supabase, { preview: true }),
     supabase
       .from("task_generation_runs")
@@ -78,11 +78,11 @@ export default async function GenerateTasksPage({ searchParams }: { searchParams
       <Card>
         <CardHeader>
           <CardTitle>
-            {tasks.length === 0
+            {count === 0
               ? "No new tasks to create"
-              : tasks.length === 1
+              : count === 1
                 ? "1 task will be created"
-                : `${tasks.length} tasks will be created`}
+                : `${count} tasks will be created`}
           </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -106,7 +106,7 @@ export default async function GenerateTasksPage({ searchParams }: { searchParams
                   </thead>
                   <tbody>
                     {tasks.map((t) => (
-                      <tr key={`${t.client_id}-${t.compliance_type_id}-${t.period_label}`} className="border-b last:border-0">
+                      <tr key={`${t.client_id}-${t.compliance_type_id}-${t.period_label}-${t.title}`} className="border-b last:border-0">
                         <td className="py-2 pr-4">{t.client_name}</td>
                         <td className="py-2 pr-4">{t.title}</td>
                         <td className="py-2 pr-4">{t.assignee_name ?? <span className="text-amber-700">Not assigned</span>}</td>
@@ -116,9 +116,14 @@ export default async function GenerateTasksPage({ searchParams }: { searchParams
                   </tbody>
                 </table>
               </div>
+              {count > tasks.length && (
+                <p className="text-sm text-muted-foreground">
+                  The list shows the first {tasks.length}. All {count} will be created.
+                </p>
+              )}
               <form action={generateTasksAction}>
                 <SubmitButton pendingText="Creating tasks…">
-                  {tasks.length === 1 ? "Create 1 task" : `Create ${tasks.length} tasks`}
+                  {count === 1 ? "Create 1 task" : `Create ${count} tasks`}
                 </SubmitButton>
               </form>
             </>

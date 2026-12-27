@@ -52,7 +52,7 @@ export default async function ClientPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string; saved?: string }>;
+  searchParams: Promise<{ tab?: string; saved?: string; error?: string }>;
 }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const tab: Tab = TABS.some((t) => t.key === sp.tab) ? (sp.tab as Tab) : "profile";
@@ -77,7 +77,7 @@ export default async function ClientPage({
       <section className="relative overflow-hidden rounded-3xl border border-slate-200/70 bg-card p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)] sm:p-6">
         <div aria-hidden className="absolute inset-x-0 top-0 h-14 bg-gradient-to-r from-indigo-100/70 via-violet-100/60 to-sky-100/70" />
         <div className="relative flex flex-wrap items-end gap-4 pt-3">
-        <div className="flex min-w-0 flex-1 items-end gap-4">
+        <div className="flex w-full min-w-0 items-end gap-4 sm:w-auto sm:flex-1">
           <Avatar name={c.name} size="xl" square className="h-16 w-16 text-xl shadow-md ring-4" />
           <div className="min-w-0">
           <h1 className="text-[1.5rem] font-semibold leading-tight tracking-tight text-slate-900 sm:text-[1.65rem]">{c.name}</h1>
@@ -108,6 +108,7 @@ export default async function ClientPage({
       </section>
 
       {sp.saved && <Alert tone="success">Client saved.</Alert>}
+      {sp.error && <Alert tone="error">{sp.error}</Alert>}
       {c.is_deleted && <Alert tone="error">This client is archived. Click “Unarchive client” to bring it back.</Alert>}
       {!c.active && !c.is_deleted && <Alert>This client is marked inactive.</Alert>}
 

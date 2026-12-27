@@ -3,6 +3,7 @@ import Link from "next/link";
 import { MobileCollapse } from "@/components/ui/mobile-collapse";
 import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 import { CATEGORIES, defaultFillYears, fyLabel, fyStartYear, todayIst } from "@/lib/compliance";
 import { listComplianceTypes } from "@/lib/compliance-db";
 import { formatDate } from "@/lib/format";
@@ -51,22 +52,25 @@ export default async function DueDatesPage({ searchParams }: { searchParams: Pro
   const { types } = await listComplianceTypes(supabase);
   const typeById = new Map(types.map((t) => [t.id, t]));
 
-  let q = supabase
-    .from("due_dates")
-    .select("id, compliance_type_id, period_label, period_start, period_end, due_date, extended_due_date, notes")
-    .eq("is_deleted", false);
-  if (fy !== null) q = q.gte("period_start", `${fy}-04-01`).lte("period_start", `${fy + 1}-03-31`);
-  if (typeById.has(typeF)) q = q.eq("compliance_type_id", typeF);
-  else if ((CATEGORIES as readonly string[]).includes(category)) {
-    q = q.in("compliance_type_id", types.filter((t) => t.category === category).map((t) => t.id));
-  }
-  if (show === "upcoming") q = q.or(`due_date.gte.${today},extended_due_date.gte.${today}`);
-  if (show === "extended") q = q.not("extended_due_date", "is", null);
+  const build = () => {
+    let q = supabase
+      .from("due_dates")
+      .select("id, compliance_type_id, period_label, period_start, period_end, due_date, extended_due_date, notes")
+      .eq("is_deleted", false);
+    if (fy !== null) q = q.gte("period_start", `${fy}-04-01`).lte("period_start", `${fy + 1}-03-31`);
+    if (typeById.has(typeF)) q = q.eq("compliance_type_id", typeF);
+    else if ((CATEGORIES as readonly string[]).includes(category)) {
+      q = q.in("compliance_type_id", types.filter((t) => t.category === category).map((t) => t.id));
+    }
+    if (show === "upcoming") q = q.or(`due_date.gte.${today},extended_due_date.gte.${today}`);
+    if (show === "extended") q = q.not("extended_due_date", "is", null);
+    return q.order("due_date").order("period_label").order("id");
+  };
   const [{ data, error }, { count: total }] = await Promise.all([
-    q.order("due_date").order("period_label").limit(2000).returns<Row[]>(),
+    fetchAll<Row>(build, 5000),
     totalP,
   ]);
-  const rows = (data ?? []).filter((r) => typeById.has(r.compliance_type_id));
+  const rows = data.filter((r) => typeById.has(r.compliance_type_id));
 
   const fillYears = defaultFillYears(today);
 

@@ -66,7 +66,9 @@ function Bar() {
     // Filter forms (GET) change the address; server-action forms show their own "Saving…".
     const onSubmit = (e: SubmitEvent) => {
       const form = e.target as HTMLFormElement | null;
-      if (!form || (form.method || "get").toLowerCase() !== "get") return;
+      // Save buttons are forms too, but have no address of their own (React gives
+      // them "javascript:…"); the page stays, so the bar would run on for 20 s.
+      if (!form || form.method !== "get" || !form.getAttribute("action")?.startsWith("/")) return;
       start();
     };
 

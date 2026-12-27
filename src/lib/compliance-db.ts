@@ -6,6 +6,7 @@ import {
   defaultFillYears,
   type ComplianceType,
 } from "@/lib/compliance";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 
 /** Compliance types of the signed-in user's firm (RLS limits them), by category then code. */
 export async function listComplianceTypes(supabase: SupabaseClient, opts: { includeDeleted?: boolean } = {}) {
@@ -36,16 +37,18 @@ export async function fillCalendar(
   // One read of what is already there and one insert, instead of two queries per
   // compliance type one after another (that made "Generate tasks" slow).
   const typeIds = [...new Set(wanted.map((r) => r.compliance_type_id))];
-  const { data: existing, error } = await supabase
-    .from("due_dates")
-    .select("compliance_type_id, period_label")
-    .eq("is_deleted", false)
-    .in("compliance_type_id", typeIds)
-    .in("period_label", [...new Set(wanted.map((r) => r.period_label))])
-    .limit(20000)
-    .returns<{ compliance_type_id: string; period_label: string }[]>();
+  const labels = [...new Set(wanted.map((r) => r.period_label))];
+  const { data: existing, error } = await fetchAll<{ compliance_type_id: string; period_label: string }>(() =>
+    supabase
+      .from("due_dates")
+      .select("compliance_type_id, period_label")
+      .eq("is_deleted", false)
+      .in("compliance_type_id", typeIds)
+      .in("period_label", labels)
+      .order("id"),
+  );
   if (error) return { added: 0, error: error.message };
-  const have = new Set((existing ?? []).map((r) => `${r.compliance_type_id}|${r.period_label}`));
+  const have = new Set(existing.map((r) => `${r.compliance_type_id}|${r.period_label}`));
   const missing = wanted.filter((r) => !have.has(`${r.compliance_type_id}|${r.period_label}`));
   if (!missing.length) return { added: 0, error: null };
   const { error: insErr } = await supabase.from("due_dates").insert(missing);
@@ -80,8 +83,10 @@ export type GeneratedTask = {
 export async function generateTasks(
   supabase: SupabaseClient,
   opts: { preview: boolean },
-): Promise<{ tasks: GeneratedTask[]; error: string | null }> {
-  const { data, error } = await supabase
-    .rpc("generate_recurring_tasks", { p_preview: opts.preview, p_days: GENERATE_DAYS_AHEAD });
-  return { tasks: (data as GeneratedTask[] | null) ?? [], error: error?.message ?? null };
+): Promise<{ tasks: GeneratedTask[]; count: number; error: string | null }> {
+  // `count` is the real number; `tasks` holds at most the first 1,000 (Supabase's limit per request).
+  const { data, count, error } = await supabase
+    .rpc("generate_recurring_tasks", { p_preview: opts.preview, p_days: GENERATE_DAYS_AHEAD }, { count: "exact" });
+  const tasks = (data as GeneratedTask[] | null) ?? [];
+  return { tasks, count: count ?? tasks.length, error: error?.message ?? null };
 }

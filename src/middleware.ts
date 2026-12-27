@@ -62,7 +62,7 @@ export async function middleware(request: NextRequest) {
   const amr = (claims.amr ?? []) as { timestamp?: number }[];
   const signedInAt = Math.min(...amr.map((a) => a.timestamp ?? Infinity));
   if (Number.isFinite(signedInAt) && Date.now() / 1000 - signedInAt > MAX_SESSION_SECONDS) {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
     return redirectTo("/login", { expired: "1" });
   }
 

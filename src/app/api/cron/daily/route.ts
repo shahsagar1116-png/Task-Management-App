@@ -39,13 +39,13 @@ export async function GET(request: NextRequest) {
     datesAdded += fill.added;
   }
 
-  const { tasks, error } = await generateTasks(supabase, { preview: false });
+  const { count, error } = await generateTasks(supabase, { preview: false });
   if (error) return NextResponse.json({ error }, { status: 500 });
   const reminders = await sendAutoReminders(supabase, todayIst());
   return NextResponse.json({
     ok: !reminders.error,
     datesAdded,
-    tasksCreated: tasks.length,
+    tasksCreated: count,
     remindersSent: reminders.sent,
     remindersFailed: reminders.failed,
     remindersSkipped: reminders.skipped,

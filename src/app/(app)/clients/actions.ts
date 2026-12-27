@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 import { getSession, can } from "@/lib/session";
 import type { Permission } from "@/lib/permissions";
 import { checkClient, cleanTag, clientDbError, matchTagSpelling, nextClientCode, TAG_MAX_LENGTH, type ClientInput } from "@/lib/clients";
@@ -48,12 +49,15 @@ export async function saveClient(_prev: FormState, formData: FormData): Promise<
   // Client codes must be unique; give the next number when left blank.
   if (!record.client_code && !id) {
     const format = await firmCodeFormat();
-    const { data } = await supabase
-      .from("clients")
-      .select("client_code")
-      .eq("is_deleted", false)
-      .ilike("client_code", `${format.prefix.replace(/[%_\\]/g, "\\$&")}%`);
-    record.client_code = nextClientCode((data ?? []).map((r) => r.client_code), format)();
+    // Archived clients count too, so their number is still free when they come back.
+    const { data } = await fetchAll<{ client_code: string }>(() =>
+      supabase
+        .from("clients")
+        .select("client_code")
+        .ilike("client_code", `${format.prefix.replace(/[%_\\]/g, "\\$&")}%`)
+        .order("id"),
+    );
+    record.client_code = nextClientCode(data.map((r) => r.client_code), format)();
   }
   if (record.client_code) {
     let dup = supabase.from("clients").select("id, name").eq("is_deleted", false).ilike("client_code", record.client_code);
@@ -88,7 +92,13 @@ export async function setClientDeleted(formData: FormData): Promise<void> {
   const id = String(formData.get("id") ?? "");
   const deleted = formData.get("deleted") === "true";
   const supabase = await createClient();
-  await supabase.from("clients").update({ is_deleted: deleted }).eq("id", id);
+  const { error } = await supabase.from("clients").update({ is_deleted: deleted }).eq("id", id);
+  if (error) {
+    const why = /clients_firm_code_uniq/.test(error.message)
+      ? "Another client now has the same client code. Change that client's code first, then unarchive this one."
+      : clientDbError(error.message);
+    redirect(`/clients/${id}?error=${encodeURIComponent(why)}`);
+  }
   revalidatePath("/clients");
   redirect(deleted ? "/clients?deleted=1" : `/clients/${id}`);
 }

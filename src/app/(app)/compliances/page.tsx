@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 import { FREQUENCY_LABELS, describeRule } from "@/lib/compliance";
 import { listComplianceTypes } from "@/lib/compliance-db";
 import { Card, CardContent } from "@/components/ui/card";
@@ -22,16 +23,17 @@ export default async function CompliancesPage({
   const [{ types, error }, { data: maps }] = await Promise.all([
     listComplianceTypes(supabase),
     // How many active clients each compliance is mapped to.
-    supabase
-      .from("client_compliances")
-      .select("compliance_type_id")
-      .eq("is_deleted", false)
-      .eq("active", true)
-      .limit(20000)
-      .returns<{ compliance_type_id: string }[]>(),
+    fetchAll<{ compliance_type_id: string }>(() =>
+      supabase
+        .from("client_compliances")
+        .select("compliance_type_id")
+        .eq("is_deleted", false)
+        .eq("active", true)
+        .order("id"),
+    ),
   ]);
   const mapped = new Map<string, number>();
-  for (const m of maps ?? []) mapped.set(m.compliance_type_id, (mapped.get(m.compliance_type_id) ?? 0) + 1);
+  for (const m of maps) mapped.set(m.compliance_type_id, (mapped.get(m.compliance_type_id) ?? 0) + 1);
 
   return (
     <div className="flex flex-col gap-4">

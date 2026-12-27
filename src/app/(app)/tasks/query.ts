@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 import { todayIst } from "@/lib/compliance";
 import {
   CLOSED_STATUSES,
@@ -193,17 +194,20 @@ export async function findTasks(f: TaskFilters, opts: { all?: boolean; limit?: n
 /** Active, not deleted clients for pick lists. */
 export async function clientOptions(opts: { gstins?: boolean } = {}) {
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("clients")
-    .select(opts.gstins ? "id, name, client_code, default_staff_id, gstins, gstin_info" : "id, name, client_code, default_staff_id")
-    .eq("is_deleted", false)
-    .eq("active", true)
-    .order("name")
-    .limit(5000)
-    .returns<
-      { id: string; name: string; client_code: string | null; default_staff_id: string | null; gstins?: string[]; gstin_info?: GstinInfo }[]
-    >();
-  return data ?? [];
+  type Option = { id: string; name: string; client_code: string | null; default_staff_id: string | null; gstins?: string[]; gstin_info?: GstinInfo };
+  const { data } = await fetchAll<Option>(
+    () =>
+      supabase
+        .from("clients")
+        .select(opts.gstins ? "id, name, client_code, default_staff_id, gstins, gstin_info" : "id, name, client_code, default_staff_id")
+        .eq("is_deleted", false)
+        .eq("active", true)
+        .order("name")
+        .order("id")
+        .returns<Option[]>(),
+    5000,
+  );
+  return data;
 }
 
 /** Firm users (for assignee and reviewer lists and showing names). */

@@ -2,6 +2,7 @@ import Form from "next/form";
 import Link from "next/link";
 import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 import { CLIENT_TYPES, CLIENT_TYPE_LABELS, TAG_MAX_LENGTH, cleanTag } from "@/lib/clients";
 import { FREQUENCY_LABELS, defaultStartPeriod, periodOptions } from "@/lib/compliance";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -39,34 +40,36 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
   let clients: BulkClient[] = [];
   let truncated = false;
   if (type) {
-    let query = supabase
-      .from("clients")
-      .select("id, name, client_code, default_staff_id, tags")
-      .eq("is_deleted", false)
-      .eq("active", true);
-    if ((CLIENT_TYPES as readonly string[]).includes(ctype)) query = query.eq("type", ctype);
-    if (staffF === "none") query = query.is("default_staff_id", null);
-    else if (/^[0-9a-f-]{36}$/i.test(staffF)) query = query.eq("default_staff_id", staffF);
-    if (tagF) query = query.filter("tags", "cs", tagLiteral(tagF));
-    for (const w of q.toLowerCase().replace(/[%_*\\]/g, " ").split(/\s+/).filter(Boolean)) {
-      query = query.ilike("search_text", `%${w}%`);
-    }
-    const { data } = await query
-      .order("name")
-      .limit(2001)
-      .returns<{ id: string; name: string; client_code: string | null; default_staff_id: string | null; tags: string[] }[]>();
-    truncated = (data?.length ?? 0) > 2000;
+    const buildClients = () => {
+      let query = supabase
+        .from("clients")
+        .select("id, name, client_code, default_staff_id, tags")
+        .eq("is_deleted", false)
+        .eq("active", true);
+      if ((CLIENT_TYPES as readonly string[]).includes(ctype)) query = query.eq("type", ctype);
+      if (staffF === "none") query = query.is("default_staff_id", null);
+      else if (/^[0-9a-f-]{36}$/i.test(staffF)) query = query.eq("default_staff_id", staffF);
+      if (tagF) query = query.filter("tags", "cs", tagLiteral(tagF));
+      for (const w of q.toLowerCase().replace(/[%_*\\]/g, " ").split(/\s+/).filter(Boolean)) {
+        query = query.ilike("search_text", `%${w}%`);
+      }
+      return query.order("name").order("id");
+    };
+    const [{ data }, { data: maps }] = await Promise.all([
+      fetchAll<{ id: string; name: string; client_code: string | null; default_staff_id: string | null; tags: string[] }>(buildClients, 2001),
+      fetchAll<{ client_id: string; assigned_to: string | null; start_period: string | null; end_period: string | null; active: boolean }>(() =>
+        supabase
+          .from("client_compliances")
+          .select("client_id, assigned_to, start_period, end_period, active")
+          .eq("compliance_type_id", type.id)
+          .eq("is_deleted", false)
+          .order("id"),
+      ),
+    ]);
+    truncated = data.length > 2000;
+    const mapBy = new Map(maps.map((m) => [m.client_id, m]));
 
-    const { data: maps } = await supabase
-      .from("client_compliances")
-      .select("client_id, assigned_to, start_period, end_period, active")
-      .eq("compliance_type_id", type.id)
-      .eq("is_deleted", false)
-      .limit(20000)
-      .returns<{ client_id: string; assigned_to: string | null; start_period: string | null; end_period: string | null; active: boolean }[]>();
-    const mapBy = new Map((maps ?? []).map((m) => [m.client_id, m]));
-
-    clients = (data ?? []).slice(0, 2000).map((c) => {
+    clients = data.slice(0, 2000).map((c) => {
       const m = mapBy.get(c.id);
       return {
         id: c.id,

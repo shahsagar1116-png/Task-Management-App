@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NotAllowed } from "../../not-allowed";
 import { ClientForm } from "../client-form";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 import { nextClientCode } from "@/lib/clients";
 import { firmCodeFormat } from "../query";
 import { pageLists } from "../../page-lists";
@@ -16,10 +17,11 @@ export default async function NewClientPage() {
     requireSession(),
     pageLists({ staff: true, tags: true }),
     firmCodeFormat(),
-    supabase.from("clients").select("client_code").eq("is_deleted", false).not("client_code", "is", null),
+    // Archived clients count too, so their number is still free when they come back.
+    fetchAll<{ client_code: string }>(() => supabase.from("clients").select("client_code").not("client_code", "is", null).order("id")),
   ]);
   if (!can(session, "clients_edit")) return <NotAllowed who="someone allowed to add and edit clients" />;
-  const nextCode = nextClientCode((codes ?? []).map((r) => r.client_code), format)();
+  const nextCode = nextClientCode(codes.map((r) => r.client_code), format)();
 
   return (
     <Card>
