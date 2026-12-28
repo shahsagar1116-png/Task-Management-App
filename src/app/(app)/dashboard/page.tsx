@@ -196,7 +196,7 @@ export default async function DashboardPage({
               </Link>
               <div className="truncate text-xs text-muted-foreground">
                 {t.clients?.name ?? ""}
-                {isManager ? ` · ${person ? (userName.get(person) ?? "") : "Not assigned"}` : ""}
+                {isManager || reviewList ? ` · ${person ? (userName.get(person) ?? "") : "Not assigned"}` : ""}
               </div>
             </div>
             <span className="flex shrink-0 flex-col items-end gap-1">

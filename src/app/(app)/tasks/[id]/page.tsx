@@ -8,6 +8,7 @@ import { todayIst } from "@/lib/compliance";
 import {
   PRIORITIES,
   PRIORITY_LABELS,
+  REVIEWER_STATUSES,
   TASK_STATUS_LABELS,
   addDays,
   dayCount,
@@ -167,7 +168,7 @@ export default async function TaskPage({
   const canAssign = can(session, "tasks_assign");
   const canClose = can(session, "tasks_close");
   const canArchive = can(session, "tasks_archive");
-  // Row Level Security hides other people's tasks unless "see all tasks" is ticked.
+  // Row Level Security hides other people's tasks unless "see all tasks" is ticked or this person reviews them.
   if (!t || (t.is_deleted && !canArchive)) notFound();
   const name = new Map(users.map((u) => [u.id, u.name]));
   const active = users.filter((u) => u.active);
@@ -188,6 +189,11 @@ export default async function TaskPage({
   };
   const stage = stageAge(t.status, t.status_changed_at, today);
   const isMine = t.assigned_to === session.user.id;
+  // The reviewer can look and comment while the work is going on, and change
+  // the task from Ready for review onwards (the database enforces the same).
+  const canWork =
+    canEdit &&
+    (isMine || can(session, "tasks_all") || (t.reviewer_id === session.user.id && REVIEWER_STATUSES.includes(t.status)));
   const reviewers = active.filter((u) => u.role !== "staff");
   const defaultReviewer =
     (t.reviewer_id && reviewers.some((u) => u.id === t.reviewer_id) ? t.reviewer_id : null) ??
@@ -203,8 +209,13 @@ export default async function TaskPage({
       ? {
           by: who(lastMove.user_id) || "The reviewer",
           on: lastMove.at,
-          note: (activity ?? []).find(
-            (a) => a.action === "comment" && a.user_id === lastMove.user_id && Math.abs(Date.parse(a.at) - Date.parse(lastMove.at)) < 120_000,
+          // The list is newest first: the note is the first comment after the move, not a later one.
+          note: (activity ?? []).findLast(
+            (a) =>
+              a.action === "comment" &&
+              a.user_id === lastMove.user_id &&
+              Date.parse(a.at) >= Date.parse(lastMove.at) &&
+              Date.parse(a.at) - Date.parse(lastMove.at) < 120_000,
           )?.comment,
         }
       : null;
@@ -212,6 +223,8 @@ export default async function TaskPage({
   const since = t.status_changed_at ? formatDate(istDate(t.status_changed_at)) : null;
   const late = t.due_date && t.due_date < today ? ` It is ${dayCount(daysBetween(t.due_date, today))} past the due date.` : "";
   const hint = (() => {
+    if (canEdit && !canWork)
+      return `${TASK_STATUS_LABELS[t.status]}${t.assigned_to ? ` with ${who(t.assigned_to)}` : ""}. You are the reviewer: you will get a notice when it is ready for you to check. You can add comments until then.${late}`;
     switch (t.status) {
       case "not_started":
         return `Not started yet${t.assigned_to ? ` (assigned to ${who(t.assigned_to)})` : ", and nobody is assigned"}.${late}`;
@@ -249,7 +262,7 @@ export default async function TaskPage({
   const dueLocked = !canAssign && t.source === "recurring";
   const person = (uid: string | null, empty: string) => (uid ? <Person name={name.get(uid) ?? ""} /> : <span className="text-muted-foreground">{empty}</span>);
   const edit = (ok: boolean, field: EditableField, label: string, input: InlineInput, shown: React.ReactNode) =>
-    canEdit && ok ? (
+    canWork && ok ? (
       <InlineEdit taskId={t.id} field={field} label={label} input={input}>
         {shown}
       </InlineEdit>
@@ -354,7 +367,7 @@ export default async function TaskPage({
               ← Tasks
             </Link>
             <h1 className="mt-0.5 text-[1.5rem] font-semibold leading-tight tracking-tight text-slate-900 sm:text-[1.65rem]">
-              {canEdit ? (
+              {canWork ? (
                 <InlineEdit taskId={t.id} field="title" label="Title" input={{ kind: "text", value: t.title, required: true }} className="w-auto max-w-full items-center">
                   {t.title}
                 </InlineEdit>
@@ -411,7 +424,7 @@ export default async function TaskPage({
                   key={t.status}
                   id={t.id}
                   current={t.status}
-                  options={nextStatuses(t.status, canClose)}
+                  options={canWork ? nextStatuses(t.status, canClose) : []}
                   needsAck={!!t.compliance_types?.requires_ack}
                   ack={t.acknowledgement_no ?? ""}
                   today={today}
@@ -464,7 +477,7 @@ export default async function TaskPage({
                       <input type="hidden" name="received" value={String(!d.received)} />
                       <CheckboxSubmit
                         checked={d.received}
-                        disabled={!canEdit}
+                        disabled={!canWork}
                         label={d.received ? `Mark ${d.document_name} not received` : `Mark ${d.document_name} received`}
                       />
                     </form>
@@ -472,7 +485,7 @@ export default async function TaskPage({
                     <span className="ml-auto text-xs text-muted-foreground">
                       {d.received ? `Received ${formatDate(d.received_on)}` : "Pending"}
                     </span>
-                    {canArchive && canEdit && (
+                    {canArchive && canWork && (
                       <form action={removeDocument}>
                         <input type="hidden" name="doc_id" value={d.id} />
                         <input type="hidden" name="task_id" value={t.id} />
@@ -484,11 +497,11 @@ export default async function TaskPage({
                   </li>
                 ))}
               </ul>
-              {canEdit && <AddDocumentForm taskId={t.id} />}
+              {canWork && <AddDocumentForm taskId={t.id} />}
             </CardContent>
           </Card>
 
-          {canEdit && t.client_id && (
+          {canWork && t.client_id && (
             <CollapsibleCard
               title="Request documents"
               extra={pendingDocs.length ? `${pendingDocs.length} pending on the checklist` : "nothing pending on the checklist"}

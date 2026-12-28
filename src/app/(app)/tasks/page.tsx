@@ -14,6 +14,7 @@ import {
   PAGE_SIZE,
   findTasks,
   hasFilters,
+  sameResult,
   parseFilters,
   taskListUrl,
   type TaskFilters,
@@ -51,7 +52,7 @@ export default async function TasksPage({
   const f = parseFilters(params, session);
   const today = todayIst();
   const { tasks, count, error } =
-    first && JSON.stringify(first.f) === JSON.stringify(f)
+    first && sameResult(first, f)
       ? first.res
       : await findTasks(f, f.view === "board" ? { limit: BOARD_LIMIT } : {});
   const { users, clients, tags, types } = lists;
