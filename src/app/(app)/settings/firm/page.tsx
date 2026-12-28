@@ -54,6 +54,7 @@ export default async function FirmSettingsPage() {
             While a task is “Waiting on client”, the app can email the client a reminder every few days, listing the
             documents still pending. It is sent with the 7 AM daily job and shows in the task’s follow-up log as
             “Automatic reminder”. Only clients with an email address get it.
+            {emailTestMode("client") && ` Test mode is on: these emails go to ${emailTestMode("client")} instead.`}
             {!emailConfigured() && " Email sending is not set up yet, so no reminders go out until it is."}
           </CardDescription>
         </CardHeader>
@@ -75,7 +76,7 @@ export default async function FirmSettingsPage() {
             Every morning at about 8 AM, each person gets an email listing their tasks that are overdue or due in the
             next 7 days (no email if they have none), and each partner gets a firm summary: the dashboard counts, work
             per person and the overdue list.
-            {emailTestMode() && ` Test mode is on: every email goes to ${emailTestMode()} instead.`}
+            {emailTestMode("team") && ` Test mode is on: these emails go to ${emailTestMode("team")} instead.`}
             {!emailConfigured() && " Email sending is not set up yet, so nothing goes out until it is."}
           </CardDescription>
         </CardHeader>

@@ -515,7 +515,7 @@ export default async function TaskPage({
                   whatsapp={clientWhatsapp}
                   email={clientEmail}
                   emailReady={emailConfigured()}
-                  testMode={emailTestMode()}
+                  testMode={emailTestMode("client")}
                   today={today}
                   defaultNext={t.status === "waiting_on_client" && t.next_follow_up_on && t.next_follow_up_on > today ? t.next_follow_up_on : addDays(today, 3)}
                   canSetWaiting={t.status === "not_started" || t.status === "in_progress"}
