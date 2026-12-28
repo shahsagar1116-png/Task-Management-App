@@ -77,14 +77,15 @@ export default async function CalendarPage({
     }, 5000);
   const guess = staffParam === "none" || UUID.test(staffParam) ? staffParam : "";
   const [session, users, first] = await Promise.all([requireSession(), userOptions(), fetchTasks(guess)]);
-  // Without "See all tasks" the database returns only the person's own tasks,
-  // so the first fetch is already right unless the address named someone else.
+  // Without "See all tasks" the database returns the person's own tasks and the
+  // ones they review; the calendar shows their own. The first fetch covers that
+  // unless the address named someone else.
   const ownOnly = !can(session, "tasks_all");
   const { data, error } = !ownOnly || !guess ? first : await fetchTasks(session.user.id);
 
   const seesAll = can(session, "tasks_all");
   const staff = seesAll && (staffParam === "none" || UUID.test(staffParam)) ? staffParam : "";
-  const tasks = data;
+  const tasks = ownOnly ? data.filter((t) => t.assigned_to === session.user.id) : data;
   const byDay = groupByDay(tasks, today);
   const userName = new Map(users.map((u) => [u.id, u.name]));
   const showPerson = seesAll && !staff;

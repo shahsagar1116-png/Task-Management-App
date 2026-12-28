@@ -360,7 +360,7 @@ async function Tasks({
     return (
       <Empty>
         {closed ? "No completed tasks" : "No open tasks"}
-        {isStaff ? " assigned to you" : ""} for this client yet.
+        {isStaff ? " assigned to you or for your review" : ""} for this client yet.
       </Empty>
     );
   return (

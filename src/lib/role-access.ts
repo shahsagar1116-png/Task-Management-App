@@ -66,6 +66,11 @@ export const ROLE_ACCESS: AccessGroup[] = [
         hint: "Also file own work straight from In progress, reopen a closed task, and change the ARN or filing date",
         perm: "tasks_close",
       },
+      {
+        action: "Open and review a task when chosen as its reviewer",
+        hint: "Also without \"See and work on all tasks\". Other people's tasks stay hidden",
+        fixed: { partner: true, manager: true, staff: false },
+      },
       { action: "Archive and unarchive tasks", hint: "Also remove a document from a checklist", perm: "tasks_archive" },
       { action: "Create own tasks, move status up to \"Ready for review\"", fixed: EVERYONE },
       { action: "Comments, checklist ticks and follow-ups on own tasks", fixed: EVERYONE },

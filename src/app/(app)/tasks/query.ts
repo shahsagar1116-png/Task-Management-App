@@ -35,6 +35,7 @@ export type TaskFilters = {
   view: "list" | "board";
   page: number;
   me: string; // signed-in user (not part of the address)
+  own: boolean; // no "See all tasks": only tasks assigned to me, except in "For my review"
 };
 
 export type TaskRow = {
@@ -87,6 +88,7 @@ export function parseFilters(params: Params, session: Session): TaskFilters {
     view: one(params.view) === "board" ? "board" : "list",
     page: Math.max(1, Number.parseInt(one(params.page), 10) || 1),
     me: session.user.id,
+    own: !can(session, "tasks_all"),
   };
 }
 
@@ -131,7 +133,20 @@ export function stuckFilter(today: string) {
     .join(",");
 }
 
-/** Tasks matching the filters. Row Level Security limits staff to their own tasks. */
+/**
+ * True when tasks found with the first filters (made before the permissions
+ * were known) are also the right answer for the real ones, so the list need
+ * not be fetched again. The usual difference is only `own`: then the answer
+ * holds if everything came back in one page and all of it is this person's.
+ */
+export function sameResult(first: { f: TaskFilters; res: { tasks: TaskRow[]; count: number; error: string | null } }, f: TaskFilters) {
+  if (JSON.stringify({ ...first.f, own: f.own }) !== JSON.stringify(f)) return false;
+  if (first.f.own === f.own || f.due === "review") return true;
+  const { tasks, count, error } = first.res;
+  return !error && count === tasks.length && tasks.every((t) => t.assigned_to === f.me);
+}
+
+/** Tasks matching the filters. Row Level Security limits staff to their own tasks and those they review. */
 export async function findTasks(f: TaskFilters, opts: { all?: boolean; limit?: number } = {}) {
   const supabase = await createClient();
   const today = todayIst();
@@ -148,6 +163,9 @@ export async function findTasks(f: TaskFilters, opts: { all?: boolean; limit?: n
     else if (f.status === "open") q = q.in("status", OPEN_STATUSES);
     else if (f.status === "closed") q = q.in("status", CLOSED_STATUSES);
     else if (f.status !== "all") q = q.eq("status", f.status);
+    // Row Level Security also returns tasks this person reviews; those belong
+    // under "For my review", not in their own work (dashboard_summary counts the same).
+    if (f.own && f.due !== "review") q = q.eq("assigned_to", f.me);
     if (f.staff === "none") q = q.is("assigned_to", null);
     else if (f.staff) q = q.eq("assigned_to", f.staff);
     if (f.client) q = q.eq("client_id", f.client);

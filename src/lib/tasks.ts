@@ -152,6 +152,9 @@ export function taskTitle(complianceName: string, periodLabel: string): string {
 }
 
 /** Turns a database error into a sentence for the screen. */
+/** Statuses in which the reviewer may change the task; before that they can only look and comment (can_work_on_task in 0021). */
+export const REVIEWER_STATUSES: readonly TaskStatus[] = ["ready_for_review", "filed", "not_applicable"];
+
 export function taskDbError(message: string): string {
   if (/tasks_client_compliance_period(_gstin)?_uniq|duplicate key/i.test(message))
     return "This client already has a task for this compliance and period (and GSTIN).";

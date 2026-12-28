@@ -594,6 +594,55 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   check("no reminder once everything is received", await due() === 0);
   await q(`update firms set auto_reminder_enabled=false where id='${firmA}'`);
 }
+// 0021: a reviewer without "See and work on all tasks"
+{
+  const tick = (perm, on) => as(P, `select public.set_role_permission('manager','${perm}',${on})`);
+  const M2 = '55555555-5555-5555-5555-555555555555';
+  await db.exec(`insert into auth.users values ('${M2}','m2@x.com'); insert into users (id, firm_id, name, email, role) values ('${M2}','${firmA}','Mgr2','m2@x.com','manager');`);
+  await tick("tasks_all", false);
+  const C3 = (await as(P, `insert into clients (name) values ('Review client') returning id`)).rows[0].id;
+  const mk = async (title, reviewer) => (await as(P, `insert into tasks (client_id, title, assigned_to, reviewer_id, due_date) values ('${C3}','${title}','${M}',${reviewer ? `'${reviewer}'` : "null"},'2020-01-01') returning id`)).rows[0].id;
+  const R1 = await mk("reviewed by M2", M2), R2 = await mk("not for M2", null);
+  await q(`insert into task_documents (firm_id, task_id, document_name) values ('${firmA}','${R1}','Bank'),('${firmA}','${R2}','Bank')`);
+  const sum = async (u) => (await as(u, `select public.dashboard_summary('2026-12-28') s`)).rows[0].s;
+  const data = async (u) => (await as(u, `select public.dashboard_data('2026-12-28', null, '{}', '{"in_progress":"2100-01-01","ready_for_review":"2100-01-01","not_started":"2100-01-01"}') d`)).rows[0].d;
+
+  r = await as(M2, `select id from tasks`); check("reviewer sees only the task they review", r.rows?.length === 1 && r.rows[0].id === R1, r);
+  r = await as(M2, `select task_id from task_documents`); check("reviewer sees that task's checklist only", r.rows?.length === 1 && r.rows[0].task_id === R1, r);
+  r = await as(M2, `select distinct task_id from task_activity`); check("reviewer sees that task's history only", r.rows?.length === 1 && r.rows[0].task_id === R1, r);
+  r = await as(M2, `insert into task_activity (task_id, user_id, action, comment) values ('${R1}','${M2}','comment','hi') returning id`); check("reviewer comments", r.rows?.length === 1, r);
+  r = await as(M2, `insert into task_activity (task_id, user_id, action, comment) values ('${R2}','${M2}','comment','hi')`); check("no comment on others' tasks", !!r.error, r);
+  // Work still going on: look only
+  r = await as(M2, `update tasks set status='in_progress' where id='${R1}' returning id`); check("reviewer cannot start the work", r.rows?.length === 0, r);
+  r = await as(M2, `update task_documents set received=true where task_id='${R1}' returning id`); check("reviewer cannot tick documents yet", r.rows?.length === 0, r);
+  r = await as(M2, `insert into task_documents (task_id, document_name) values ('${R1}','x')`); check("reviewer cannot add documents yet", !!r.error, r);
+  r = await as(M2, `select public.log_follow_up('${R1}','call','x')`); check("reviewer cannot log follow-ups yet", !!r.error, r);
+  check("reviewed task is not in the reviewer's own counts", (await sum(M2)).overdue === 0 && (await sum(M2)).workload.length === 0, await sum(M2));
+  check("own tasks are counted", (await sum(M)).overdue >= 2, await sum(M));
+  // Ready for review
+  await as(M, `update tasks set status='in_progress' where id='${R1}'`);
+  r = await as(M, `update tasks set status='ready_for_review', reviewer_id='${M2}' where id='${R1}' returning id`); check("manager sends to another manager", r.rows?.length === 1, r);
+  r = await as(M2, `select 1 from notifications where task_id='${R1}' and kind='review'`); check("reviewer gets the notice", r.rows?.length === 1, r);
+  let d = await data(M2); check("review shows on the dashboard, not in own work", d.review.count === 1 && d.stuck.count === 0 && d.summary.ready_for_review === 0, d);
+  r = await as(M2, `update tasks set assigned_to='${M2}' where id='${R1}'`); check("reviewer cannot reassign", !!r.error, r);
+  r = await as(M2, `update tasks set reviewer_id='${P}' where id='${R1}'`); check("reviewer cannot hand the review on", !!r.error, r);
+  r = await as(M2, `update task_documents set received=true where task_id='${R1}' returning id`); check("reviewer ticks documents in review", r.rows?.length === 1, r);
+  r = await as(M2, `update tasks set status='in_progress' where id='${R1}' returning id`); check("reviewer sends back", r.rows?.length === 1, r);
+  r = await as(M, `select 1 from notifications where task_id='${R1}' and kind='sent_back'`); check("assignee gets the notice", r.rows?.length === 1, r);
+  r = await as(M2, `update tasks set title='x' where id='${R1}' returning id`); check("reviewer is back to looking only", r.rows?.length === 0, r);
+  await as(M, `update tasks set status='ready_for_review' where id='${R1}'`);
+  await tick("tasks_close", false);
+  r = await as(M2, `update tasks set status='filed' where id='${R1}'`); check("reviewer without tasks_close cannot file", !!r.error, r);
+  await tick("tasks_close", true);
+  r = await as(M2, `update tasks set status='filed' where id='${R1}' returning id`); check("reviewer approves and files", r.rows?.length === 1, r);
+  r = await as(M2, `update tasks set acknowledgement_no='AA9' where id='${R1}' returning id`); check("reviewer corrects the ARN", r.rows?.length === 1, r);
+  // Another reviewer chosen: access ends
+  await as(P, `update tasks set reviewer_id='${P}' where id='${R1}'`);
+  r = await as(M2, `select id from tasks`); check("access ends when someone else reviews", r.rows?.length === 0, r);
+  r = await as(O, `select id from tasks where id='${R1}'`); check("other firm still sees nothing", r.rows?.length === 0, r);
+  await tick("tasks_all", true);
+  r = await as(M2, `select id from tasks where id='${R2}'`); check("manager with tasks_all sees all again", r.rows?.length === 1, r);
+}
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);
 r = await as(S2, `select count(*)::int n from users`); check("inactive user sees nothing", r.rows?.[0].n === 0, r);
