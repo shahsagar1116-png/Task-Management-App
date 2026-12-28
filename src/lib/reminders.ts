@@ -81,7 +81,7 @@ export async function sendAutoReminders(
     };
     const subject = renderTemplate(tpl.subject || "Reminder: {task_title}", data, tpl.language);
     const text = renderTemplate(tpl.body, data, tpl.language);
-    const res = await sendEmail({ to, subject, text, replyTo: t.firms?.email, fromName: t.firms?.name });
+    const res = await sendEmail({ audience: "client", to, subject, text, replyTo: t.firms?.email, fromName: t.firms?.name });
     if (!res.ok) {
       failed++;
       continue;

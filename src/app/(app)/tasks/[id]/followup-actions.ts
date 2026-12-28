@@ -108,6 +108,7 @@ export async function sendFollowUpEmail(input: FollowUpInput): Promise<FollowUpR
   if (!isEmail(to)) return { error: "This client has no valid email address. Add it on the client's page." };
 
   const sent = await sendEmail({
+    audience: "client",
     to,
     subject: subject.slice(0, 300),
     text: input.message.trim(),
