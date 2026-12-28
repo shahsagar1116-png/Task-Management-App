@@ -209,8 +209,13 @@ export default async function TaskPage({
       ? {
           by: who(lastMove.user_id) || "The reviewer",
           on: lastMove.at,
-          note: (activity ?? []).find(
-            (a) => a.action === "comment" && a.user_id === lastMove.user_id && Math.abs(Date.parse(a.at) - Date.parse(lastMove.at)) < 120_000,
+          // The list is newest first: the note is the first comment after the move, not a later one.
+          note: (activity ?? []).findLast(
+            (a) =>
+              a.action === "comment" &&
+              a.user_id === lastMove.user_id &&
+              Date.parse(a.at) >= Date.parse(lastMove.at) &&
+              Date.parse(a.at) - Date.parse(lastMove.at) < 120_000,
           )?.comment,
         }
       : null;
