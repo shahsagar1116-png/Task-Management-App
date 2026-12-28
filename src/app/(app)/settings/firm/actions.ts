@@ -103,7 +103,7 @@ export async function sendMorningNow(): Promise<MorningState> {
     force: true,
   });
   if (result.error) return { error: `Could not send: ${result.error}` };
-  const test = emailTestMode();
+  const test = emailTestMode("team");
   const where = test ? ` (test mode: all went to ${test})` : "";
   if (!result.sent && !result.failed) return { message: "Nothing to send: no one has an email address." };
   return result.failed
