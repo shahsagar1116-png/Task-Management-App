@@ -2,6 +2,7 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { CLIENT_COLUMNS, CLIENT_TYPES, TAG_MAX_LENGTH, cleanTag, DEFAULT_CODE_FORMAT, type Client, type ClientType, type CodeFormat } from "@/lib/clients";
 import type { Session } from "@/lib/session";
+import type { Role } from "@/lib/roles";
 import { can } from "@/lib/session";
 
 export type ClientFilters = {
@@ -93,10 +94,10 @@ export async function firmStaff() {
   const supabase = await createClient();
   const { data } = await supabase
     .from("users")
-    .select("id, name, email, active")
+    .select("id, name, email, role, active")
     .eq("is_deleted", false)
     .order("name")
-    .returns<{ id: string; name: string; email: string; active: boolean }[]>();
+    .returns<{ id: string; name: string; email: string; role: Role; active: boolean }[]>();
   return data ?? [];
 }
 

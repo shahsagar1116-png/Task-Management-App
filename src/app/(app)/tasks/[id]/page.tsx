@@ -67,6 +67,7 @@ type Task = {
     whatsapp_number: string | null;
     gstins: string[];
     gstin_info: GstinInfo;
+    default_reviewer_id: string | null;
   } | null;
   compliance_types: { name: string; requires_ack: boolean } | null;
 };
@@ -120,7 +121,7 @@ export default async function TaskPage({
   const taskP = supabase
     .from("tasks")
     .select(
-      "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, remarks, assigned_to, reviewer_id, client_id, gstin, source, next_follow_up_on, status_reason, status_changed_at, is_deleted, created_at, clients(name, client_code, contact_person, email, mobile, whatsapp_number, gstins, gstin_info), compliance_types(name, requires_ack)",
+      "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, remarks, assigned_to, reviewer_id, client_id, gstin, source, next_follow_up_on, status_reason, status_changed_at, is_deleted, created_at, clients(name, client_code, contact_person, email, mobile, whatsapp_number, gstins, gstin_info, default_reviewer_id), compliance_types(name, requires_ack)",
     )
     .eq("id", id)
     .maybeSingle<Task>();
@@ -195,8 +196,9 @@ export default async function TaskPage({
     canEdit &&
     (isMine || can(session, "tasks_all") || (t.reviewer_id === session.user.id && REVIEWER_STATUSES.includes(t.status)));
   const reviewers = active.filter((u) => u.role !== "staff");
+  // The task's reviewer, else the client's, else the first partner.
   const defaultReviewer =
-    (t.reviewer_id && reviewers.some((u) => u.id === t.reviewer_id) ? t.reviewer_id : null) ??
+    [t.reviewer_id, t.clients?.default_reviewer_id].find((r) => r && reviewers.some((u) => u.id === r)) ??
     reviewers.find((u) => u.role === "partner")?.id ??
     reviewers[0]?.id ??
     "";

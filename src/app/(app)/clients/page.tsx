@@ -221,6 +221,7 @@ export default async function ClientsPage({
                 <th className="px-4 py-2 font-medium">GSTIN</th>
                 <th className="px-4 py-2 font-medium">Mobile</th>
                 <th className="px-4 py-2 font-medium">Assigned staff</th>
+                <th className="px-4 py-2 font-medium">Reviewer</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -255,11 +256,12 @@ export default async function ClientsPage({
                   </td>
                   <td className="px-4 py-2 whitespace-nowrap">{c.mobile}</td>
                   <td className="px-4 py-2 whitespace-nowrap">{c.default_staff_id ? <Person name={staffName.get(c.default_staff_id) ?? ""} /> : ""}</td>
+                  <td className="px-4 py-2 whitespace-nowrap">{c.default_reviewer_id ? <Person name={staffName.get(c.default_reviewer_id) ?? ""} /> : ""}</td>
                 </tr>
               ))}
               {clients.length === 0 && (
                 <tr>
-                  <td colSpan={canEdit ? 8 : 7} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={canEdit ? 9 : 8} className="px-4 py-8 text-center text-muted-foreground">
                     {emptyText}
                   </td>
                 </tr>

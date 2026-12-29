@@ -643,6 +643,22 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   await tick("tasks_all", true);
   r = await as(M2, `select id from tasks where id='${R2}'`); check("manager with tasks_all sees all again", r.rows?.length === 1, r);
 }
+// A reviewer per client (0022)
+{
+  const cl = (await as(P, `insert into clients (name, default_reviewer_id) values ('Rev client','${M}') returning id`)).rows[0].id;
+  const system = () => db.exec(`select set_config('request.jwt.claim.sub','',false)`);
+  const make = async (title, source) => (await system(),
+    await q(`insert into tasks (firm_id, client_id, title, assigned_to, source, status) values ('${firmA}','${cl}','${title}','${P}','${source}','in_progress') returning id, reviewer_id`)).rows[0];
+  let t = await make("engine", "recurring"); check("recurring task starts with the client's reviewer", t.reviewer_id === M, t);
+  t = await make("by hand", "manual"); check("manual task without reviewer stays so", t.reviewer_id === null, t);
+  r = await as(P, `update tasks set status='ready_for_review' where id='${t.id}' returning reviewer_id`); check("review goes to the client's reviewer", r.rows?.[0]?.reviewer_id === M, r);
+  await db.exec(`update users set active=false where id='${M}'`);
+  t = await make("engine 2", "recurring"); check("not someone whose login is off", t.reviewer_id === null, t);
+  r = await as(P, `update tasks set status='ready_for_review' where id='${t.id}' returning reviewer_id`); check("then the first partner reviews", r.rows?.[0]?.reviewer_id === P, r);
+  await db.exec(`update users set active=true where id='${M}'`);
+  await db.exec(`update clients set default_reviewer_id='${S}' where id='${cl}'`);
+  t = await make("engine 3", "recurring"); check("a staff member is never the reviewer", t.reviewer_id === null, t);
+}
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);
 r = await as(S2, `select count(*)::int n from users`); check("inactive user sees nothing", r.rows?.[0].n === 0, r);
