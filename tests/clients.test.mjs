@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import { checkClient, cleanTag, gstinCheckChar, isValidGstin, matchHeader, matchTagSpelling, nextClientCode, normalizeMobile, parseTags } from "../src/lib/clients.ts";
 
 const staff = [
-  { id: "u1", name: "Vidhi", email: "vidhi@firm.in" },
-  { id: "u2", name: "Raj", email: "raj1@firm.in" },
-  { id: "u3", name: "Raj", email: "raj2@firm.in" },
+  { id: "u1", name: "Vidhi", email: "vidhi@firm.in", role: "staff" },
+  { id: "u2", name: "Raj", email: "raj1@firm.in", role: "staff" },
+  { id: "u3", name: "Raj", email: "raj2@firm.in", role: "manager" },
 ];
 const g = (first14) => first14 + gstinCheckChar(first14);
 
@@ -49,6 +49,19 @@ test("missing name, unknown staff, ambiguous staff, bad type", () => {
   assert.match(checkClient({ name: "X", staff: "raj" }, staff).errors[0], /More than one/);
   assert.match(checkClient({ name: "X", type: "Club" }, staff).errors[0], /not known/);
   assert.equal(checkClient({ name: "X", type: "Pvt Ltd" }, staff).record.type, "company");
+});
+
+test("reviewer: a partner or manager, by name or email", () => {
+  const team = [...staff, { id: "u4", name: "Sagar", email: "sagar@firm.in", role: "partner" }];
+  const ok = checkClient({ name: "X", type: "Firm", staff: "Vidhi", reviewer: " sagar " }, team);
+  assert.deepEqual([ok.errors, ok.warnings], [[], []]);
+  assert.equal(ok.record.default_reviewer_id, "u4");
+  assert.equal(checkClient({ name: "X", reviewer: "raj2@firm.in" }, team).record.default_reviewer_id, "u3");
+  assert.equal(checkClient({ name: "X" }, team).record.default_reviewer_id, null);
+  assert.match(checkClient({ name: "X", reviewer: "Vidhi" }, team).errors[0], /Staff role/);
+  assert.match(checkClient({ name: "X", reviewer: "Nobody" }, team).errors[0], /Reviewer "Nobody" is not a user/);
+  assert.match(checkClient({ name: "X", type: "Firm", staff: "Sagar", reviewer: "Sagar" }, team).warnings[0], /both/);
+  assert.equal(matchHeader("Reviewer"), "reviewer");
 });
 
 test("warnings do not block saving", () => {

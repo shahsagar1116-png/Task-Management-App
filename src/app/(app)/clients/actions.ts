@@ -14,7 +14,7 @@ export type FormState = { errors?: string[]; warnings?: string[]; values?: Clien
 
 const FIELDS: (keyof ClientInput)[] = [
   "client_code", "name", "type", "pan", "gstins", "gstin_info", "tan", "cin_llpin", "contact_person",
-  "mobile", "whatsapp_number", "email", "staff", "remarks", "tags", "active",
+  "mobile", "whatsapp_number", "email", "staff", "reviewer", "remarks", "tags", "active",
 ];
 
 async function editorSession(perm: Permission) {

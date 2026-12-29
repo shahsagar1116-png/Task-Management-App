@@ -13,10 +13,10 @@ export default async function EditClientPage({ params }: { params: Promise<{ id:
   // Everything at once, with the login check (Row Level Security keeps it safe).
   const { id } = await params;
   const supabase = await createClient();
-  const [session, { data: c }, { staff, tags }] = await Promise.all([
+  const [session, { data: c }, { staff, users, tags }] = await Promise.all([
     requireSession(),
     supabase.from("clients").select(CLIENT_COLUMNS).eq("id", id).eq("is_deleted", false).maybeSingle<Client>(),
-    pageLists({ staff: true, tags: true }),
+    pageLists({ staff: true, users: true, tags: true }),
   ]);
   if (!can(session, "clients_edit")) return <NotAllowed who="someone allowed to add and edit clients" />;
   if (!c) notFound();
@@ -30,6 +30,7 @@ export default async function EditClientPage({ params }: { params: Promise<{ id:
         <ClientForm
           id={c.id}
           staff={staff.filter((s) => s.active || s.id === c.default_staff_id)}
+          reviewers={users.filter((u) => (u.active && u.role !== "staff") || u.id === c.default_reviewer_id)}
           firmTags={tags.map((t) => t.tag)}
           initial={{
             client_code: c.client_code ?? "",
@@ -45,6 +46,7 @@ export default async function EditClientPage({ params }: { params: Promise<{ id:
             whatsapp_number: c.whatsapp_number ?? "",
             email: c.email ?? "",
             staff: c.default_staff_id ?? "",
+            reviewer: c.default_reviewer_id ?? "",
             remarks: c.remarks ?? "",
             tags: (c.tags ?? []).join("\n"),
             active: c.active ? "yes" : "no",

@@ -13,9 +13,9 @@ export const metadata = { title: "Add client" };
 export default async function NewClientPage() {
   // Everything at once, with the login check (Row Level Security keeps it safe).
   const supabase = await createClient();
-  const [session, { staff, tags }, format, { data: codes }] = await Promise.all([
+  const [session, { staff, users, tags }, format, { data: codes }] = await Promise.all([
     requireSession(),
-    pageLists({ staff: true, tags: true }),
+    pageLists({ staff: true, users: true, tags: true }),
     firmCodeFormat(),
     // Archived clients count too, so their number is still free when they come back.
     fetchAll<{ client_code: string }>(() => supabase.from("clients").select("client_code").not("client_code", "is", null).order("id")),
@@ -32,6 +32,7 @@ export default async function NewClientPage() {
         <ClientForm
           initial={{ active: "yes" }}
           staff={staff.filter((s) => s.active)}
+          reviewers={users.filter((u) => u.active && u.role !== "staff")}
           firmTags={tags.map((t) => t.tag)}
           nextCode={nextCode}
         />

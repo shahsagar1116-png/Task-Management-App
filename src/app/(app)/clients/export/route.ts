@@ -35,6 +35,7 @@ export async function GET(request: NextRequest) {
       whatsapp_number: c.whatsapp_number ?? "",
       email: c.email ?? "",
       staff: c.default_staff_id ? (staffName.get(c.default_staff_id) ?? "") : "",
+      reviewer: c.default_reviewer_id ? (staffName.get(c.default_reviewer_id) ?? "") : "",
       remarks: c.remarks ?? "",
       tags: (c.tags ?? []).join(", "),
       active: c.active ? "Yes" : "No",

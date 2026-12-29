@@ -2,6 +2,7 @@
 // form, the Excel import and the Excel export. Pure functions, no imports, so
 // the unit tests can run them directly (npm run test:unit).
 import type { GstinInfo } from "@/lib/gst";
+import type { Role } from "@/lib/roles";
 
 export const CLIENT_TYPES = ["individual", "huf", "firm", "llp", "company", "trust"] as const;
 export type ClientType = (typeof CLIENT_TYPES)[number];
@@ -31,6 +32,7 @@ export type Client = {
   email: string | null;
   group_name: string | null;
   default_staff_id: string | null;
+  default_reviewer_id: string | null;
   remarks: string | null;
   tags: string[];
   active: boolean;
@@ -41,7 +43,7 @@ export type Client = {
 
 /** The columns the app reads for a client. */
 export const CLIENT_COLUMNS =
-  "id, name, client_code, type, pan, gstins, gstin_info, tan, cin_llpin, contact_person, mobile, whatsapp_number, email, group_name, default_staff_id, remarks, tags, active, is_deleted, created_at, updated_at";
+  "id, name, client_code, type, pan, gstins, gstin_info, tan, cin_llpin, contact_person, mobile, whatsapp_number, email, group_name, default_staff_id, default_reviewer_id, remarks, tags, active, is_deleted, created_at, updated_at";
 
 /** What the form or an Excel row gives us: every field as text. */
 export type ClientInput = {
@@ -63,6 +65,8 @@ export type ClientInput = {
   whatsapp_number?: string;
   email?: string;
   staff?: string; // a user id (form) or a staff name / email (Excel)
+  /** Who checks this client's work: a user id (form) or a name / email (Excel). */
+  reviewer?: string;
   remarks?: string;
   /** Tags, separated by commas (Excel) or new lines (form). */
   tags?: string;
@@ -84,12 +88,13 @@ export type ClientRecord = {
   whatsapp_number: string | null;
   email: string | null;
   default_staff_id: string | null;
+  default_reviewer_id: string | null;
   remarks: string | null;
   tags: string[];
   active: boolean;
 };
 
-export type StaffRef = { id: string; name: string; email: string };
+export type StaffRef = { id: string; name: string; email: string; role: Role };
 
 export type CheckResult = {
   record: ClientRecord;
@@ -115,7 +120,8 @@ export const EXCEL_COLUMNS: { key: keyof ClientInput; header: string; width: num
   { key: "mobile", header: "Mobile", width: 14, note: "10 digits. +91 or a leading 0 is removed." },
   { key: "whatsapp_number", header: "WhatsApp number", width: 16, note: "10 digits. Left blank, the mobile number is used." },
   { key: "email", header: "Email", width: 28, note: "" },
-  { key: "staff", header: "Assigned staff", width: 20, note: "Name or email of a user in the app." },
+  { key: "staff", header: "Assigned staff", width: 20, note: "Pick from the list, or type the name or email of a user in the app." },
+  { key: "reviewer", header: "Reviewer", width: 20, note: "Optional. Pick from the list, or type the name or email of the partner or manager who checks this client's work. New tasks of the client start with this reviewer." },
   { key: "remarks", header: "Remarks", width: 30, note: "" },
   { key: "tags", header: "Tags", width: 26, note: "Optional. Short labels to filter clients, e.g. ITR only, Family returns. For more than one, separate with commas." },
   { key: "active", header: "Active", width: 8, note: "Yes or No. Left blank means Yes." },
@@ -164,6 +170,10 @@ const HEADER_ALIASES: Record<string, keyof ClientInput> = {
   staff: "staff",
   assignedto: "staff",
   defaultstaff: "staff",
+  reviewedby: "reviewer",
+  reviewername: "reviewer",
+  defaultreviewer: "reviewer",
+  checkedby: "reviewer",
   remark: "remarks",
   notes: "remarks",
   tag: "tags",
@@ -270,6 +280,20 @@ function upperNoSpace(v: string | undefined): string {
   return (v ?? "").replace(/\s+/g, "").toUpperCase();
 }
 
+/** The user a cell or form field names, by id, email or name. Adds an error when it is not clear who. */
+function findUser(value: string | undefined, label: string, users: StaffRef[], errors: string[]): StaffRef | null {
+  const text = clean(value);
+  if (!text) return null;
+  const s = text.toLowerCase();
+  const exact = users.find((u) => u.id === text) ?? users.find((u) => u.email.toLowerCase() === s);
+  if (exact) return exact;
+  const byName = users.filter((u) => u.name.toLowerCase() === s);
+  if (byName.length === 1) return byName[0];
+  if (byName.length > 1) errors.push(`More than one user is called "${text}". Use their email instead.`);
+  else errors.push(`${label} "${text}" is not a user in the app.`);
+  return null;
+}
+
 /**
  * Checks one client (from the form or one Excel row) and turns it into a
  * record ready to save. Messages are written for the person reading them.
@@ -355,18 +379,12 @@ export function checkClient(input: ClientInput, staffList: StaffRef[]): CheckRes
   const email = clean(input.email).toLowerCase() || null;
   if (email && !EMAIL_RE.test(email)) errors.push(`Email "${email}" is not valid.`);
 
-  const staffText = clean(input.staff);
-  let default_staff_id: string | null = null;
-  if (staffText) {
-    const s = staffText.toLowerCase();
-    const byId = staffList.find((u) => u.id === staffText);
-    const byEmail = staffList.find((u) => u.email.toLowerCase() === s);
-    const byName = staffList.filter((u) => u.name.toLowerCase() === s);
-    if (byId || byEmail) default_staff_id = (byId ?? byEmail)!.id;
-    else if (byName.length === 1) default_staff_id = byName[0].id;
-    else if (byName.length > 1) errors.push(`More than one user is called "${staffText}". Use their email instead.`);
-    else errors.push(`Assigned staff "${staffText}" is not a user in the app.`);
-  }
+  const staffUser = findUser(input.staff, "Assigned staff", staffList, errors);
+  const reviewer = findUser(input.reviewer, "Reviewer", staffList, errors);
+  if (reviewer?.role === "staff")
+    errors.push(`Reviewer "${reviewer.name}" has the Staff role. Choose a partner or manager.`);
+  if (reviewer && reviewer.id === staffUser?.id)
+    warnings.push(`${reviewer.name} is both the assigned staff and the reviewer.`);
 
   const { tags, errors: tagErrors } = parseTags(input.tags);
   errors.push(...tagErrors);
@@ -391,7 +409,8 @@ export function checkClient(input: ClientInput, staffList: StaffRef[]): CheckRes
       mobile,
       whatsapp_number,
       email,
-      default_staff_id,
+      default_staff_id: staffUser?.id ?? null,
+      default_reviewer_id: reviewer?.id ?? null,
       remarks: (input.remarks ?? "").trim() || null,
       tags,
       active,

@@ -21,7 +21,7 @@ export function TaskForm({
   initialClient,
 }: {
   canAssign: boolean;
-  clients: { id: string; label: string; staff: string | null; gstins: { gstin: string; name: string }[] }[];
+  clients: { id: string; label: string; staff: string | null; reviewer: string | null; gstins: { gstin: string; name: string }[] }[];
   types: { id: string; name: string; gst: boolean; frequency: string; periods: string[]; defaultPeriod: string }[];
   assignees: { id: string; name: string }[];
   reviewers: { id: string; name: string }[];
@@ -35,6 +35,12 @@ export function TaskForm({
   const [client, setClient] = useState(v.client_id ?? initialClient);
   const [type, setType] = useState(v.compliance_type_id ?? "");
   const [assignee, setAssignee] = useState(v.assigned_to ?? clients.find((c) => c.id === initialClient)?.staff ?? "");
+  // The client's reviewer, when that person can still review.
+  const reviewerOf = (id: string) => {
+    const r = clients.find((c) => c.id === id)?.reviewer;
+    return r && reviewers.some((u) => u.id === r) ? r : "";
+  };
+  const [reviewer, setReviewer] = useState(v.reviewer_id ?? reviewerOf(initialClient));
   const t = types.find((x) => x.id === type);
   const needsPeriod = t && t.frequency !== "one-time";
   // GST return of a client with more than one GSTIN: ask which one.
@@ -65,6 +71,7 @@ export function TaskForm({
                   setClient(e.target.value);
                   const staff = clients.find((c) => c.id === e.target.value)?.staff;
                   if (staff && canAssign) setAssignee(staff);
+                  setReviewer(reviewerOf(e.target.value));
                 }}
                 className={field}
               >
@@ -139,7 +146,7 @@ export function TaskForm({
             )}
             <Label className="flex flex-col">
               Reviewer
-              <Select name="reviewer_id" defaultValue={v.reviewer_id ?? ""} className={field}>
+              <Select name="reviewer_id" value={reviewer} onChange={(e) => setReviewer(e.target.value)} className={field}>
                 <option value="">None</option>
                 {reviewers.map((u) => (
                   <option key={u.id} value={u.id}>

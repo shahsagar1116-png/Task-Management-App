@@ -212,12 +212,12 @@ export async function findTasks(f: TaskFilters, opts: { all?: boolean; limit?: n
 /** Active, not deleted clients for pick lists. */
 export async function clientOptions(opts: { gstins?: boolean } = {}) {
   const supabase = await createClient();
-  type Option = { id: string; name: string; client_code: string | null; default_staff_id: string | null; gstins?: string[]; gstin_info?: GstinInfo };
+  type Option = { id: string; name: string; client_code: string | null; default_staff_id: string | null; default_reviewer_id?: string | null; gstins?: string[]; gstin_info?: GstinInfo };
   const { data } = await fetchAll<Option>(
     () =>
       supabase
         .from("clients")
-        .select(opts.gstins ? "id, name, client_code, default_staff_id, gstins, gstin_info" : "id, name, client_code, default_staff_id")
+        .select(opts.gstins ? "id, name, client_code, default_staff_id, default_reviewer_id, gstins, gstin_info" : "id, name, client_code, default_staff_id")
         .eq("is_deleted", false)
         .eq("active", true)
         .order("name")

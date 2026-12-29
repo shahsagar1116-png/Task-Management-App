@@ -176,6 +176,7 @@ function Profile({ c, staffName }: { c: Client; staffName: Map<string, string> }
     ["WhatsApp number", c.whatsapp_number],
     ["Email", c.email],
     ["Assigned staff", c.default_staff_id ? staffName.get(c.default_staff_id) : ""],
+    ["Reviewer", c.default_reviewer_id ? staffName.get(c.default_reviewer_id) : ""],
     ["Tags", <Tags key="t" tags={c.tags ?? []} hrefFor={clientTagHref} />],
     ["Remarks", <span key="r" className="whitespace-pre-wrap">{c.remarks}</span>],
     ["Status", c.active ? "Active" : "Inactive"],

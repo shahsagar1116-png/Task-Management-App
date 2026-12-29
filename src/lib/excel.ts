@@ -73,8 +73,12 @@ export async function readClientSheet(data: ArrayBuffer): Promise<ReadResult> {
   };
 }
 
-/** Builds the client workbook used for both the blank template and the export. */
-export async function clientWorkbook(rows: ClientInput[], opts: { template: boolean }): Promise<Buffer> {
+/**
+ * Builds the client workbook used for both the blank template and the export.
+ * `people` gives the "Assigned staff" and "Reviewer" columns a drop-down of
+ * names (kept on a "Team" sheet, because Excel limits lists typed into a cell).
+ */
+export async function clientWorkbook(rows: ClientInput[], opts: { template: boolean; people?: { staff: string[]; reviewers: string[] } }): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = "Task Management App";
   const ws = wb.addWorksheet("Clients", { views: [{ state: "frozen", ySplit: 1 }] });
@@ -103,6 +107,27 @@ export async function clientWorkbook(rows: ClientInput[], opts: { template: bool
     ws.getCell(r, activeCol).dataValidation = { type: "list", allowBlank: true, formulae: ['"Yes,No"'] };
   }
 
+  if (opts.people) {
+    const lists = [
+      { key: "staff", letter: "A", header: "Assigned staff", names: opts.people.staff },
+      { key: "reviewer", letter: "B", header: "Reviewer", names: opts.people.reviewers },
+    ];
+    const team = wb.addWorksheet("Team");
+    team.columns = lists.map((l) => ({ header: l.header, width: 28 }));
+    team.getRow(1).font = { bold: true };
+    for (const l of lists) {
+      if (!l.names.length) continue;
+      l.names.forEach((n, i) => {
+        team.getCell(`${l.letter}${i + 2}`).value = n;
+      });
+      const col = EXCEL_COLUMNS.findIndex((c) => c.key === l.key) + 1;
+      const range = `Team!$${l.letter}$2:$${l.letter}$${l.names.length + 1}`;
+      for (let r = 2; r <= lastRow; r++) {
+        ws.getCell(r, col).dataValidation = { type: "list", allowBlank: true, formulae: [range] };
+      }
+    }
+  }
+
   if (opts.template) {
     const help = wb.addWorksheet("How to fill");
     help.columns = [
@@ -113,7 +138,7 @@ export async function clientWorkbook(rows: ClientInput[], opts: { template: bool
     for (const c of EXCEL_COLUMNS) help.addRow({ header: c.header, note: c.note });
     help.addRow({});
     help.addRow({ header: "Tips", note: "Fill one client per row on the Clients sheet, starting on row 2. Keep the headings in row 1." });
-    help.addRow({ header: "Example", note: "SBS001 | Shah Traders | Firm | AAAFS1234K | 24AAAFS1234K1ZH | ... | 9825012345 | ... | Vidhi | ... | Yes" });
+    help.addRow({ header: "Example", note: "SBS001 | Shah Traders | Firm | AAAFS1234K | 24AAAFS1234K1ZH | ... | 9825012345 | ... | Vidhi | Sagar | ... | Yes" });
     help.addRow({ header: "More than one GSTIN", note: "GSTIN: 24AAAFS1234K1ZH, 27AAAFS1234K1ZD | GSTIN short names: Ahmedabad, Mumbai branch | GST filing: Monthly, QRMP. Each GSTIN gets its own GST tasks." });
     help.addRow({ header: "Tags", note: "Tags: ITR only, Family returns. A client can have up to 10 tags; each is at most 30 characters." });
     help.addRow({ header: "", note: "Clients whose client code is already in the app are skipped, so a file can be imported again safely." });

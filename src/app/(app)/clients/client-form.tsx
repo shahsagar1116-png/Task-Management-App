@@ -14,6 +14,8 @@ type Props = {
   id?: string;
   initial: ClientInput;
   staff: { id: string; name: string }[];
+  /** Partners and managers. */
+  reviewers: { id: string; name: string }[];
   /** The firm's tag list (Settings > Client tags). */
   firmTags: string[];
   nextCode?: string;
@@ -34,7 +36,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-export function ClientForm({ id, initial, staff, firmTags, nextCode }: Props) {
+export function ClientForm({ id, initial, staff, reviewers, firmTags, nextCode }: Props) {
   const [state, action, pending] = useActionState<FormState & { n?: number }, FormData>(
     async (prev, fd) => ({ ...(await saveClient(prev, fd)), n: (prev.n ?? 0) + 1 }),
     {},
@@ -114,6 +116,16 @@ export function ClientForm({ id, initial, staff, firmTags, nextCode }: Props) {
           <Select name="staff" defaultValue={v.staff} className={field}>
             <option value="">Not assigned</option>
             {staff.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Reviewer" hint="New tasks of this client start with this reviewer.">
+          <Select name="reviewer" defaultValue={v.reviewer} className={field}>
+            <option value="">Not set</option>
+            {reviewers.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>

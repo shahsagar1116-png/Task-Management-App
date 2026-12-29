@@ -34,6 +34,7 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
           id: c.id,
           label: c.client_code ? `${c.name} (${c.client_code})` : c.name,
           staff: c.default_staff_id,
+          reviewer: c.default_reviewer_id ?? null,
           gstins: (c.gstins ?? []).map((g) => ({ gstin: g, name: gstinName(g, c.gstin_info) })),
         }))}
         types={types.map((t) => ({
