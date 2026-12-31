@@ -1,6 +1,6 @@
 import "server-only";
 import ExcelJS from "exceljs";
-import { EXCEL_COLUMNS, matchHeader, type ClientInput } from "@/lib/clients";
+import { CLIENT_TYPES, CLIENT_TYPE_LABELS, EXCEL_COLUMNS, matchHeader, type ClientInput } from "@/lib/clients";
 
 export const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -102,7 +102,7 @@ export async function clientWorkbook(rows: ClientInput[], opts: { template: bool
     ws.getCell(r, typeCol).dataValidation = {
       type: "list",
       allowBlank: true,
-      formulae: ['"Individual,HUF,Firm,LLP,Company,Trust"'],
+      formulae: [`"${CLIENT_TYPES.map((t) => CLIENT_TYPE_LABELS[t]).join(",")}"`],
     };
     ws.getCell(r, activeCol).dataValidation = { type: "list", allowBlank: true, formulae: ['"Yes,No"'] };
   }

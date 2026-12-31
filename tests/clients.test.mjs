@@ -2,7 +2,7 @@
 // Run with: npm run test:unit
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkClient, cleanTag, gstinCheckChar, isValidGstin, matchHeader, matchTagSpelling, nextClientCode, normalizeMobile, parseTags } from "../src/lib/clients.ts";
+import { checkClient, cleanTag, gstinCheckChar, isValidGstin, matchHeader, matchTagSpelling, nextClientCode, normalizeMobile, normalizePhone, parseTags } from "../src/lib/clients.ts";
 
 const staff = [
   { id: "u1", name: "Vidhi", email: "vidhi@firm.in", role: "staff" },
@@ -74,6 +74,25 @@ test("mobile numbers", () => {
   assert.equal(normalizeMobile("09825012345"), "9825012345");
   assert.equal(normalizeMobile("919825012345"), "9825012345");
   assert.equal(normalizeMobile("12345"), null);
+});
+
+test("client numbers: Indian as 10 digits, foreign with + and country code", () => {
+  for (const t of ["9825012345", "+91 98250 12345", "09825012345", "00919825012345"]) assert.equal(normalizePhone(t), "9825012345", t);
+  for (const t of ["17325550123", "+1 (732) 555-0123", "0017325550123", "1-732-555-0123"]) assert.equal(normalizePhone(t), "+17325550123", t);
+  assert.equal(normalizePhone("+44 7911 123456"), "+447911123456");
+  assert.equal(normalizePhone("+971 50 123 4567"), "+971501234567");
+  assert.equal(normalizePhone("+65 8123 4567"), "+6581234567");
+  for (const t of ["12345", "2125550123", "+91 12345 67890", "+1 732 555", "11234567890", "447911123456", "+1732555012a"]) assert.equal(normalizePhone(t), null, t);
+  const r = checkClient({ name: "X", type: "AOP", mobile: "17325550123" }, staff);
+  assert.deepEqual([r.errors, r.warnings], [[], []]);
+  assert.equal(r.record.whatsapp_number, "+17325550123");
+  assert.match(checkClient({ name: "X", mobile: "2125550123" }, staff).errors[0], /country code/);
+});
+
+test("AOP type, by name or from the PAN", () => {
+  assert.equal(checkClient({ name: "X", type: "aop" }, staff).record.type, "aop");
+  assert.equal(checkClient({ name: "X", type: "Association of Persons" }, staff).record.type, "aop");
+  assert.equal(checkClient({ name: "X", pan: "AAAAS1234K" }, staff).record.type, "aop");
 });
 
 test("Excel headings and client codes", () => {

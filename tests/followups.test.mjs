@@ -44,6 +44,8 @@ test("WhatsApp number and link", () => {
   assert.equal(whatsappNumber("98250 12345"), "919825012345");
   assert.equal(whatsappNumber("+91-98250-12345"), "919825012345");
   assert.equal(whatsappNumber("09825012345"), "919825012345");
+  assert.equal(whatsappNumber("+17325550123"), "17325550123"); // US: no 91 in front
+  assert.equal(whatsappNumber("+6581234567"), "6581234567");
   assert.equal(whatsappNumber("12345"), null);
   assert.equal(whatsappNumber(null), null);
   assert.equal(whatsappUrl("919825012345", "Hi & bye\n1. GST"), "https://wa.me/919825012345?text=Hi%20%26%20bye%0A1.%20GST");

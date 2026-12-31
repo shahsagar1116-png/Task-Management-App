@@ -734,6 +734,11 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   r = await as(O, `select count(*)::int n, sum((name='Diwali')::int)::int d from firm_holidays`); check("2027 list filled in", r.rows?.[0].n === 12 && r.rows[0].d === 5, r);
   r = await as(P, `select count(*)::int n from firm_holidays`); check("an existing list is left alone", r.rows?.[0].n === 2, r);
 }
+// AOP client type (0026)
+{
+  r = await as(P, `insert into clients (name, type, mobile) values ('Society','aop','+17325550123') returning type`); check("AOP client can be saved", r.rows?.[0]?.type === "aop", r);
+  r = await as(P, `insert into clients (name, type) values ('Club','club')`); check("unknown client type refused", !!r.error, r);
+}
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);
 r = await as(S2, `select count(*)::int n from users`); check("inactive user sees nothing", r.rows?.[0].n === 0, r);

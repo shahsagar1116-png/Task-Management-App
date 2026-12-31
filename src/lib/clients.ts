@@ -4,7 +4,7 @@
 import type { GstScheme, GstinInfo } from "@/lib/gst";
 import type { Role } from "@/lib/roles";
 
-export const CLIENT_TYPES = ["individual", "huf", "firm", "llp", "company", "trust"] as const;
+export const CLIENT_TYPES = ["individual", "huf", "firm", "llp", "company", "trust", "aop"] as const;
 export type ClientType = (typeof CLIENT_TYPES)[number];
 
 export const CLIENT_TYPE_LABELS: Record<ClientType, string> = {
@@ -14,6 +14,7 @@ export const CLIENT_TYPE_LABELS: Record<ClientType, string> = {
   llp: "LLP",
   company: "Company",
   trust: "Trust",
+  aop: "AOP",
 };
 
 export type Client = {
@@ -109,7 +110,7 @@ export type CheckResult = {
 export const EXCEL_COLUMNS: { key: keyof ClientInput; header: string; width: number; note: string }[] = [
   { key: "client_code", header: "Client code", width: 12, note: "Optional. Left blank, the app gives the next number in your firm's format (e.g. SBS001, SBS002 ...)." },
   { key: "name", header: "Client name", width: 34, note: "Required." },
-  { key: "type", header: "Type", width: 12, note: "Individual, HUF, Firm, LLP, Company or Trust. Left blank, the app reads it from the PAN." },
+  { key: "type", header: "Type", width: 12, note: "Individual, HUF, Firm, LLP, Company, Trust or AOP. Left blank, the app reads it from the PAN." },
   { key: "pan", header: "PAN", width: 13, note: "10 characters, e.g. ABCPS1234K." },
   { key: "gstins", header: "GSTIN", width: 40, note: "15 characters. For more than one, separate with commas." },
   { key: "gstin_names", header: "GSTIN short names", width: 28, note: "Optional. One name per GSTIN, in the same order, separated by commas, e.g. Ahmedabad, Mumbai branch. Leave a gap for a GSTIN with no name: Ahmedabad, , Delhi." },
@@ -117,8 +118,8 @@ export const EXCEL_COLUMNS: { key: keyof ClientInput; header: string; width: num
   { key: "tan", header: "TAN", width: 13, note: "10 characters, e.g. AHMS12345B." },
   { key: "cin_llpin", header: "CIN / LLPIN", width: 24, note: "CIN (21 characters) for companies, LLPIN (e.g. AAB-1234) for LLPs." },
   { key: "contact_person", header: "Contact person", width: 22, note: "" },
-  { key: "mobile", header: "Mobile", width: 14, note: "10 digits. +91 or a leading 0 is removed." },
-  { key: "whatsapp_number", header: "WhatsApp number", width: 16, note: "10 digits. Left blank, the mobile number is used." },
+  { key: "mobile", header: "Mobile", width: 14, note: "Indian number: 10 digits. Number from another country: start with + and the country code, e.g. +1 212 555 0123 for the US." },
+  { key: "whatsapp_number", header: "WhatsApp number", width: 16, note: "Same as Mobile. Left blank, the mobile number is used." },
   { key: "email", header: "Email", width: 28, note: "" },
   { key: "staff", header: "Assigned staff", width: 20, note: "Pick from the list, or type the name or email of a user in the app." },
   { key: "reviewer", header: "Reviewer", width: 20, note: "Optional. Pick from the list, or type the name or email of the partner or manager who checks this client's work. New tasks of the client start with this reviewer." },
@@ -233,6 +234,7 @@ const PAN_HOLDER: Record<string, ClientType> = {
   E: "llp",
   C: "company",
   T: "trust",
+  A: "aop",
 };
 
 const TYPE_ALIASES: Record<string, ClientType> = {
@@ -258,6 +260,9 @@ const TYPE_ALIASES: Record<string, ClientType> = {
   opc: "company",
   trust: "trust",
   society: "trust",
+  aop: "aop",
+  associationofpersons: "aop",
+  associationofperson: "aop",
 };
 
 export function parseClientType(text: string): ClientType | null {
@@ -272,6 +277,26 @@ export function normalizeMobile(text: string): string | null {
   if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
   return /^[6-9][0-9]{9}$/.test(d) ? d : null;
 }
+
+/**
+ * A client's number, Indian or foreign. Indian mobiles are kept as 10 digits,
+ * all others as + and the country code (+17325550123). A foreign number needs
+ * its + (or 00); only a US / Canada number may also come as 1 and 10 digits,
+ * because no Indian number looks like that. Null if it is neither.
+ */
+export function normalizePhone(text: string): string | null {
+  let d = text.replace(/[\s\-().]/g, "").replace(/^00/, "+");
+  const indian = normalizeMobile(d);
+  // Singapore (+65 and 8 digits) is as long as an Indian mobile; the + tells them apart.
+  if (/^\+65[3689][0-9]{7}$/.test(d)) return d;
+  if (indian) return indian;
+  if (/^1[0-9]{10}$/.test(d)) d = `+${d}`;
+  if (d.startsWith("+91")) return null; // an Indian number with a mistake in it
+  if (d.startsWith("+1")) return /^\+1[2-9][0-9]{2}[2-9][0-9]{6}$/.test(d) ? d : null;
+  return /^\+[2-9][0-9]{7,14}$/.test(d) ? d : null;
+}
+
+const PHONE_HELP = "should be a 10-digit Indian number, or start with + and the country code (e.g. +1 212 555 0123 for the US).";
 
 function clean(v: string | undefined): string {
   return (v ?? "").replace(/\s+/g, " ").trim();
@@ -352,7 +377,7 @@ export function checkClient(input: ClientInput, staffList: StaffRef[]): CheckRes
   const panType = pan && isValidPan(pan) ? PAN_HOLDER[pan[3]] ?? null : null;
   if (typeText) {
     type = parseClientType(typeText);
-    if (!type) errors.push(`Type "${typeText}" is not known. Use Individual, HUF, Firm, LLP, Company or Trust.`);
+    if (!type) errors.push(`Type "${typeText}" is not known. Use Individual, HUF, Firm, LLP, Company, Trust or AOP.`);
     else if (panType && panType !== type && !(type === "llp" && panType === "firm")) // LLP PANs carry F
       warnings.push(`Type is ${CLIENT_TYPE_LABELS[type]} but the PAN looks like a ${CLIENT_TYPE_LABELS[panType]}.`);
   } else if (panType) {
@@ -369,12 +394,12 @@ export function checkClient(input: ClientInput, staffList: StaffRef[]): CheckRes
     errors.push(`CIN / LLPIN "${cin_llpin}" is not valid. A CIN has 21 characters; an LLPIN looks like AAB-1234.`);
 
   const mobileText = clean(input.mobile);
-  const mobile = mobileText ? normalizeMobile(mobileText) : null;
-  if (mobileText && !mobile) errors.push(`Mobile "${mobileText}" should be a 10-digit number.`);
+  const mobile = mobileText ? normalizePhone(mobileText) : null;
+  if (mobileText && !mobile) errors.push(`Mobile "${mobileText}" ${PHONE_HELP}`);
 
   const waText = clean(input.whatsapp_number);
-  let whatsapp_number = waText ? normalizeMobile(waText) : null;
-  if (waText && !whatsapp_number) errors.push(`WhatsApp number "${waText}" should be a 10-digit number.`);
+  let whatsapp_number = waText ? normalizePhone(waText) : null;
+  if (waText && !whatsapp_number) errors.push(`WhatsApp number "${waText}" ${PHONE_HELP}`);
   if (!waText) whatsapp_number = mobile;
 
   const email = clean(input.email).toLowerCase() || null;
