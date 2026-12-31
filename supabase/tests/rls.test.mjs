@@ -718,6 +718,22 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   r = await as(P, `select period_label, due_date::text d from public.generate_recurring_tasks(true, 30, '2027-01-01') where client_id='${cl}'`);
   check("extended AOC-4 becomes a task on 1 January", r.rows?.length === 1 && r.rows[0].period_label === "FY 2025-26" && r.rows[0].d === "2027-01-31", r);
 }
+// Office holidays (0024)
+{
+  r = await as(M, `insert into firm_holidays (day, name) values ('2027-01-26','Republic Day') returning id, firm_id`); check("manager adds a holiday, firm filled", r.rows?.[0]?.firm_id === firmA, r);
+  const h = r.rows[0].id;
+  r = await as(M, `insert into firm_holidays (day, name) values ('2027-01-26','Again')`); check("one holiday per day", !!r.error, r);
+  r = await as(S, `select name from firm_holidays`); check("staff sees holidays", r.rows?.length === 1, r);
+  r = await as(S, `insert into firm_holidays (day, name) values ('2027-01-27','x')`); check("staff cannot add a holiday", !!r.error, r);
+  r = await as(S, `update firm_holidays set is_deleted=true where id='${h}' returning id`); check("staff cannot remove a holiday", r.rows?.length === 0, r);
+  r = await as(O, `select id from firm_holidays`); check("other firm does not see holidays", r.rows?.length === 0, r);
+  r = await as(P, `update firm_holidays set is_deleted=true where id='${h}' returning id`); check("partner removes a holiday", r.rows?.length === 1, r);
+  r = await as(P, `insert into firm_holidays (day, name) values ('2027-01-26','Republic Day') returning id`); check("a removed day can be added again", r.rows?.length === 1, r);
+  // The 2027 list goes only to a firm without one, also when the file runs again.
+  await db.exec(fs.readFileSync(new URL("0024_holidays.sql", dir), "utf8"));
+  r = await as(O, `select count(*)::int n, sum((name='Diwali')::int)::int d from firm_holidays`); check("2027 list filled in", r.rows?.[0].n === 12 && r.rows[0].d === 5, r);
+  r = await as(P, `select count(*)::int n from firm_holidays`); check("an existing list is left alone", r.rows?.[0].n === 2, r);
+}
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);
 r = await as(S2, `select count(*)::int n from users`); check("inactive user sees nothing", r.rows?.[0].n === 0, r);

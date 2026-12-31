@@ -37,7 +37,7 @@ export const ROLE_ACCESS: AccessGroup[] = [
     rows: [
       { action: "Map compliances to clients", hint: "One by one or in bulk", perm: "compliance_mapping" },
       {
-        action: "Compliance types, checklists and due-date calendar",
+        action: "Compliance types, checklists, due-date calendar and holidays",
         hint: "Includes entering extensions",
         perm: "compliance_setup",
       },
