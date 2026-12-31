@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { startTransition, useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
@@ -18,7 +18,9 @@ export type MappingRow = {
   periods: string[];
   /** GST compliance of a client with more than one GSTIN: the ticked GSTINs. Otherwise null. */
   gstins: string[] | null;
-  /** Set when this GST return does not suit the client's Composition setting. */
+  /** GST return that suits none of the client's GSTINs, and is not mapped. */
+  notForClient: boolean;
+  /** Which GSTINs this return is for, when it does not suit the client's GST filing. */
   schemeNote: string | null;
 };
 
@@ -35,13 +37,25 @@ export function MappingForm({
   gstins: { gstin: string; name: string }[];
 }) {
   const [state, action, pending] = useActionState<MappingFormState & { n?: number }, FormData>(
-    async (prev, fd) => ({ ...(await saveClientMappings(prev, fd)), n: (prev.n ?? 0) + 1 }),
+    async (prev, fd) => {
+      const next = await saveClientMappings(prev, fd);
+      // The rows are drawn again only after a save, so an error keeps what was ticked.
+      return { ...next, n: (prev.n ?? 0) + (next.errors ? 0 : 1) };
+    },
     {},
   );
   const small = "h-8 min-w-[130px] text-xs";
 
   return (
-    <form action={action} className="flex flex-col gap-4">
+    <form
+      // Not action={...}: React would clear the ticks when the save returns an error.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget);
+        startTransition(() => action(fd));
+      }}
+      className="flex flex-col gap-4"
+    >
       <input type="hidden" name="client_id" value={clientId} />
       {state.errors && (
         <Alert tone="error">
@@ -82,7 +96,7 @@ export function MappingForm({
                   {r.name} <span className="text-xs text-muted-foreground">{r.category}</span>
                   {r.schemeNote && (
                     <div className={r.on ? "text-xs font-medium text-amber-700" : "text-xs text-muted-foreground"}>
-                      {r.on ? `Please check: ${r.schemeNote.charAt(0).toLowerCase()}${r.schemeNote.slice(1)}` : r.schemeNote}
+                      {r.notForClient ? <span className="font-medium">Not for this client</span> : "Please check"}: {r.schemeNote}
                     </div>
                   )}
                   {r.gstins && (

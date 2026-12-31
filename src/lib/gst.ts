@@ -86,6 +86,38 @@ export function defaultMappingGstins(code: string, gstins: string[], info: Gstin
 }
 
 /**
+ * How one GST return is shown on the client's Compliances tab: which GSTINs are
+ * ticked, and a note when the return does not suit the client's GST filing.
+ * Not mapped yet: only the GSTINs that fit are ticked; if none fits, nothing is
+ * ticked and `notForClient` is true. Mapped: the saved GSTINs stay, with a note
+ * if one does not fit, unless there is a last period (the client changed filing).
+ */
+export function gstMappingView(
+  code: string,
+  gstins: string[],
+  info: GstinInfo,
+  mapping: { active: boolean; end_period: string | null; gstins: string[] } | null | undefined,
+): { ticked: string[]; notForClient: boolean; note: string | null } {
+  const fit = gstins.filter((g) => gstSchemeFits(code, info[g]?.scheme));
+  if (mapping?.active) {
+    const ticked = mapping.gstins.length ? mapping.gstins : defaultMappingGstins(code, gstins, info);
+    const wrong = !mapping.end_period && ticked.some((g) => !gstSchemeFits(code, info[g]?.scheme));
+    return { ticked, notForClient: false, note: wrong ? gstSchemeNote(code) : null };
+  }
+  const notForClient = gstins.length > 0 && !fit.length;
+  return { ticked: fit, notForClient, note: notForClient ? gstSchemeNote(code) : null };
+}
+
+/** Which GSTINs a return is for, in words ("only for GSTINs set to Monthly"). */
+function gstSchemeNote(code: string): string {
+  const c = code.toUpperCase();
+  if (isCompositionReturn(c)) return "only for GSTINs set to Composition";
+  if (c === "GSTR1" || c === "GSTR3B") return "only for GSTINs set to Monthly";
+  if (c === "GSTR1Q" || c === "GSTR3BQ" || c === "PMT06") return "only for GSTINs set to QRMP";
+  return "not for composition GSTINs";
+}
+
+/**
  * May this GST compliance be mapped to the client in bulk? No for a regular
  * return when every GSTIN is composition, and for CMP-08 / GSTR-4 when none is.
  */

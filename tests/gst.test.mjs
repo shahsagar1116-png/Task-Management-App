@@ -8,6 +8,7 @@ import {
   gstCompositionFits,
   gstDueShift,
   gstFitsClient,
+  gstMappingView,
   gstSchemeFits,
   gstState,
   gstinName,
@@ -72,4 +73,31 @@ test("GSTIN details from the form are cleaned", () => {
   assert.deepEqual(cleanGstinInfo(raw, [G24, G27]), { [G24]: { label: "Ahmedabad", scheme: "qrmp" } });
   assert.deepEqual(cleanGstinInfo("not json", [G24]), {});
   assert.equal(cleanGstinInfo({ [G24]: { label: "x".repeat(60) } }, [G24])[G24].label.length, 40);
+});
+
+test("client's Compliances tab: returns that suit no GSTIN are unticked and marked", () => {
+  const monthly = { [G24]: { scheme: "monthly" }, [G27]: { scheme: "monthly" } };
+  const all = [G24, G27];
+  for (const c of ["GSTR1Q", "GSTR3BQ", "PMT06"])
+    assert.deepEqual(gstMappingView(c, all, monthly, null), { ticked: [], notForClient: true, note: "only for GSTINs set to QRMP" }, c);
+  assert.deepEqual(gstMappingView("CMP08", all, monthly, null), { ticked: [], notForClient: true, note: "only for GSTINs set to Composition" });
+  for (const c of ["GSTR1", "GSTR3B", "GSTR9"])
+    assert.deepEqual(gstMappingView(c, all, monthly, null), { ticked: all, notForClient: false, note: null }, c);
+
+  const mixed = { [G24]: { scheme: "qrmp" }, [G27]: { scheme: "monthly" } };
+  assert.deepEqual(gstMappingView("GSTR3BQ", all, mixed, null), { ticked: [G24], notForClient: false, note: null });
+  // GST filing not filled in: may be Monthly or QRMP, so neither is marked.
+  assert.deepEqual(gstMappingView("GSTR3B", [G24], {}, null), { ticked: [G24], notForClient: false, note: null });
+  assert.deepEqual(gstMappingView("GSTR3BQ", [G24], {}, null), { ticked: [G24], notForClient: false, note: null });
+  assert.equal(gstMappingView("GSTR3B", [], {}, null).notForClient, false, "no GSTIN: not marked");
+  assert.equal(gstMappingView("GSTR9", [G24], { [G24]: { scheme: "composition" } }, null).note, "not for composition GSTINs");
+});
+
+test("client's Compliances tab: a saved mapping keeps its GSTINs, with a note if one does not fit", () => {
+  const monthly = { [G24]: { scheme: "monthly" }, [G27]: { scheme: "monthly" } };
+  const saved = { active: true, end_period: null, gstins: [G27] };
+  assert.deepEqual(gstMappingView("GSTR3BQ", [G24, G27], monthly, saved), { ticked: [G27], notForClient: false, note: "only for GSTINs set to QRMP" });
+  assert.equal(gstMappingView("GSTR3BQ", [G24, G27], monthly, { ...saved, end_period: "Q3 FY 2026-27" }).note, null, "moved to monthly");
+  assert.equal(gstMappingView("GSTR3B", [G24, G27], monthly, saved).note, null);
+  assert.deepEqual(gstMappingView("GSTR3BQ", [G24, G27], monthly, { ...saved, active: false }).ticked, [], "switched off: not kept");
 });
