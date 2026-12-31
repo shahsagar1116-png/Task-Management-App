@@ -185,11 +185,7 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
           <CardHeader>
             <CardTitle>2. Tick the clients and apply {type.name}</CardTitle>
             <CardDescription>
-              Clients already mapped are updated with the staff and periods you choose here. To change only the reviewer, use{" "}
-              <Link href={`/compliances/reviewers?type=${type.id}`} className="font-medium text-primary underline">
-                Change reviewers
-              </Link>
-              .
+              Clients already mapped are updated with the staff and periods you choose here.
               {otherScheme > 0 &&
                 (isCompositionReturn(type.code)
                   ? ` ${otherScheme} client(s) are not listed because no GSTIN of theirs is set to Composition (set it with Edit on the client's page).`

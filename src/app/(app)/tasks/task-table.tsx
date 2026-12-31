@@ -21,6 +21,7 @@ export type TableRow = {
   priority: Priority;
   due: string | null;
   assignee: string;
+  reviewer: string;
   ack: string;
   deleted: boolean;
   stage: { days: number; stuck: boolean } | null;
@@ -31,6 +32,7 @@ export function TaskTable({
   today,
   canAssign,
   canClose,
+  canMap,
   users,
   reviewers,
   emptyText,
@@ -39,6 +41,8 @@ export function TaskTable({
   today: string;
   canAssign: boolean;
   canClose: boolean;
+  /** May change the reviewer saved on clients' compliances. */
+  canMap: boolean;
   users: { id: string; name: string }[];
   reviewers: { id: string; name: string }[];
   emptyText: string;
@@ -107,16 +111,24 @@ export function TaskTable({
             </Select>
           )}
           {op === "reviewer" && (
-            <Select key="reviewer" name="reviewer_id" required className="w-auto" defaultValue="">
-              <option value="" disabled>
-                Choose a reviewer
-              </option>
-              {reviewers.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name}
+            <>
+              <Select key="reviewer" name="reviewer_id" required className="w-auto" defaultValue="">
+                <option value="" disabled>
+                  Choose a reviewer
                 </option>
-              ))}
-            </Select>
+                {reviewers.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </Select>
+              {canMap && (
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" name="future" />
+                  Also for these clients&apos; future tasks of the same compliance
+                </label>
+              )}
+            </>
           )}
           {op === "status" && (
             <>
@@ -199,6 +211,7 @@ export function TaskTable({
                   {r.assignee !== "Not assigned" && <Avatar name={r.assignee} size="xs" />}
                   {r.assignee}
                 </span>
+                {r.reviewer && <span className="w-full text-muted-foreground">Reviewer: {r.reviewer}</span>}
               </div>
             </div>
           </div>
@@ -209,7 +222,7 @@ export function TaskTable({
       </div>
 
       <div className="hidden overflow-x-auto rounded-2xl border border-slate-200/70 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)] sm:block">
-        <table className="w-full min-w-[860px] text-left text-sm">
+        <table className="w-full min-w-[960px] text-left text-sm">
           <thead className="border-b bg-muted/50 text-muted-foreground">
             <tr>
               <th className="w-10 px-3 py-2">
@@ -226,6 +239,7 @@ export function TaskTable({
               <th className="px-3 py-3 font-medium">Due date</th>
               <th className="px-3 py-3 font-medium">Status</th>
               <th className="px-3 py-3 font-medium">Assigned to</th>
+              <th className="px-3 py-3 font-medium">Reviewer</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -270,11 +284,14 @@ export function TaskTable({
                 <td className="px-3 py-2.5 whitespace-nowrap">
                   <Person name={r.assignee} muted={r.assignee === "Not assigned"} />
                 </td>
+                <td className="px-3 py-2.5 whitespace-nowrap">
+                  <Person name={r.reviewer} />
+                </td>
               </tr>
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
+                <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
                   {emptyText}
                 </td>
               </tr>
