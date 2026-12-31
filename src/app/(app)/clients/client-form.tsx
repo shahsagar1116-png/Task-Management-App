@@ -167,7 +167,7 @@ type GstinRow = { key: number; gstin: string; label: string; scheme: GstScheme |
 
 /**
  * One line per GSTIN: the number, a short name (shown in task titles when the
- * client has more than one) and Monthly / QRMP (decides which GST returns are
+ * client has more than one) and Monthly / QRMP / Composition (decides which GST returns are
  * ticked for it by default). Sent as two hidden fields: gstins and gstin_info.
  */
 function GstinFields({ gstins, info }: { gstins: string; info: string }) {
@@ -224,7 +224,7 @@ function GstinFields({ gstins, info }: { gstins: string; info: string }) {
             <Select
               value={r.scheme}
               onChange={(e) => update(r.key, { scheme: e.target.value as GstScheme | "" })}
-              aria-label="Monthly or QRMP"
+              aria-label="Monthly, QRMP or Composition"
               className={small}
             >
               <option value="">Not set</option>
@@ -258,8 +258,9 @@ function GstinFields({ gstins, info }: { gstins: string; info: string }) {
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        A client with more than one GSTIN gets a separate GST task for each one. Monthly or QRMP decides which GST returns are
-        ticked for each GSTIN by default.
+        A client with more than one GSTIN gets a separate GST task for each one. Monthly, QRMP or Composition decides
+        which GST returns each GSTIN gets by default: a composition GSTIN gets CMP-08 and GSTR-4, not GSTR-1, GSTR-3B or
+        GSTR-9. If you change this for a client whose GST returns are already ticked, update them on its Compliances tab too.
       </p>
     </div>
   );

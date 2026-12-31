@@ -108,7 +108,7 @@ r = await as(P, `update firms set client_code_prefix='sb s'`); check("bad prefix
 r = await as(P, `select code, default_due_rule, annual_label, default_checklist from compliance_types where code in ('GSTR3B','ITR','ADHOC') order by code`);
 check("compliance list seeded for the firm", r.rows?.length === 3 && r.rows[1].default_due_rule === "M+1:20" && r.rows[2].annual_label === "AY", r);
 check("GSTR-3B checklist seeded", r.rows?.[1]?.default_checklist.includes("Bank statement"), r);
-r = await as(O, `select count(*)::int n from compliance_types`); check("other firm has its own list", r.rows?.[0].n === 17, r);
+r = await as(O, `select count(*)::int n from compliance_types`); check("other firm has its own list", r.rows?.[0].n === 19, r);
 r = await as(S, `insert into compliance_types (code,name,category,frequency) values ('NEWX','x','GST','monthly')`); check("staff cannot add compliance type", !!r.error, r);
 r = await as(M, `insert into compliance_types (code,name,category,frequency) values ('bad code','x','GST','monthly')`); check("bad compliance code refused", !!r.error, r);
 r = await as(S, `select public.seed_compliance_types('${firmA}')`); check("staff cannot run seed", !!r.error, r);
@@ -446,6 +446,36 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   r = await as(M, `insert into tasks (client_id, compliance_type_id, period_label, title) values ('${X}','${G3B}','Feb-2027','x') returning gstin`); check("GST task without GSTIN gets the first one", r.rows?.[0]?.gstin === G24, r);
   r = await as(M, `insert into tasks (client_id, compliance_type_id, period_label, title, gstin) values ('${X}','${G3B}','Feb-2027','x','${G27}') returning id`); check("same period, other GSTIN allowed", r.rows?.length === 1, r);
   r = await as(M, `insert into tasks (client_id, compliance_type_id, period_label, title, gstin) values ('${X}','${G3B}','Feb-2027','x','${G27}')`); check("same period and GSTIN refused", !!r.error, r);
+}
+// Composition scheme (0023)
+{
+  const G1 = "24AAAFS1234K1Z5", G2 = "27AAAFS1234K1Z1";
+  const T = Object.fromEntries((await q(`select code, id, requires_ack from compliance_types where firm_id='${firmA}'`)).rows.map((x) => [x.code, x]));
+  check("CMP-08 and GSTR-4 seeded, ARN needed", T.CMP08?.requires_ack === true && T.GSTR4?.requires_ack === true, T.CMP08);
+  await q(`select public.seed_composition_types('${firmA}')`);
+  r = (await q(`select count(*)::int n from compliance_types where firm_id='${firmA}' and code in ('CMP08','GSTR4')`)).rows; check("seeding again adds nothing", r[0].n === 2, r);
+  const mk = async (name, info, codes) => {
+    const gs = Object.keys(info);
+    const c = (await as(M, `insert into clients (name, gstins, gstin_info) values ('${name}', '{${gs}}', '${JSON.stringify(info)}') returning id, gstin_info`)).rows[0];
+    for (const k of codes) await as(M, `insert into client_compliances (client_id, compliance_type_id) values ('${c.id}','${T[k].id}')`);
+    return c;
+  };
+  const maps = async (id) => Object.fromEntries((await q(`select t.code, cc.gstins, cc.active from client_compliances cc join compliance_types t on t.id=cc.compliance_type_id where client_id='${id}'`)).rows.map((x) => [x.code, x]));
+  const X = await mk("Mixed schemes", { [G1]: { scheme: "composition" }, [G2]: { scheme: "qrmp" } }, ["CMP08", "GSTR4", "GSTR3B", "GSTR9"]);
+  check("composition scheme kept", X.gstin_info[G1].scheme === "composition", X);
+  let m = await maps(X.id);
+  check("composition returns go to the composition GSTIN", m.CMP08.gstins.join() === G1 && m.GSTR4.gstins.join() === G1, m);
+  check("regular returns never go to the composition GSTIN", m.GSTR3B.gstins.join() === G2 && m.GSTR9.gstins.join() === G2, m);
+  await as(M, `insert into due_dates (compliance_type_id, period_label, period_start, period_end, due_date) values ('${T.CMP08.id}','Q3 FY 2026-27','2026-10-01','2026-12-31','2027-01-18')`);
+  r = await as(M, `select title, due_date::text d from public.generate_recurring_tasks(false, 30, '2026-12-31') where client_id='${X.id}' and compliance_type_id='${T.CMP08.id}'`);
+  check("one CMP-08 task, due on the 18th", r.rows?.length === 1 && r.rows[0].d === "2027-01-18" && r.rows[0].title.startsWith("CMP-08 – Q3 FY 2026-27"), r);
+  const Y = await mk("Plain GSTIN", { [G1]: {} }, ["GSTR3B"]);
+  m = await maps(Y.id); check("GSTIN with no scheme still gets the regular return", m.GSTR3B.gstins.join() === G1, m);
+  // Mapped before the GSTIN was known, which turns out to be composition
+  const Z = (await as(M, `insert into clients (name) values ('Later composition') returning id`)).rows[0].id;
+  for (const k of ["GSTR3B", "CMP08"]) await as(M, `insert into client_compliances (client_id, compliance_type_id) values ('${Z}','${T[k].id}')`);
+  await as(M, `update clients set gstins='{${G1}}', gstin_info='{"${G1}":{"scheme":"composition"}}' where id='${Z}'`);
+  m = await maps(Z); check("regular return switched off, CMP-08 kept", m.GSTR3B.active === false && m.CMP08.active === true && m.CMP08.gstins.join() === G1, m);
 }
 // client tags
 {

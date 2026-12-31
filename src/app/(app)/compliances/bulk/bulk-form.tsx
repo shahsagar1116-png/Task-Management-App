@@ -142,8 +142,8 @@ export function BulkForm({
         <span className="text-sm text-muted-foreground">{clients.length} client(s) listed</span>
       </div>
       <p className="text-xs text-muted-foreground">
-        For a GST return, a client with more than one GSTIN gets it for each GSTIN whose Monthly / QRMP setting fits (all of
-        them if none is set). Change this on the client&apos;s Compliances tab.
+        For a GST return, a client with more than one GSTIN gets it for each GSTIN whose Monthly / QRMP / Composition
+        setting fits. Change this on the client&apos;s Compliances tab.
       </p>
     </form>
   );

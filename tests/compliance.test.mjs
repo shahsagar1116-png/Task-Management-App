@@ -63,6 +63,10 @@ test("seeded due dates match the spec", () => {
   assert.equal(pmt["Dec-2026"], undefined);
   assert.equal(Object.keys(pmt).length, 8);
   assert.equal(dues(type("annual", "M+9:31"), 2025)["FY 2025-26"], "2026-12-31"); // GSTR-9
+  assert.deepEqual(Object.values(dues(type("quarterly", "M+1:18"), 2026)), [
+    "2026-07-18", "2026-10-18", "2027-01-18", "2027-04-18",
+  ]); // CMP-08
+  assert.equal(dues(type("annual", "M+3:30"), 2025)["FY 2025-26"], "2026-06-30"); // GSTR-4
   const tds = dues(type("monthly", "M+1:7; Mar=M+1:30"), 2026); // TDS payment
   assert.equal(tds["Nov-2026"], "2026-12-07");
   assert.equal(tds["Mar-2027"], "2027-04-30");

@@ -1,13 +1,17 @@
-// Clients with more than one GSTIN: names, Monthly / QRMP, and the QRMP
+// GST details per GSTIN: names, Monthly / QRMP / Composition, and the QRMP
 // GSTR-3B due date that depends on the state. Pure functions, no imports, so
 // the unit tests can run them directly. The database repeats the same rules
-// (0016_multi_gstin.sql: gst_scheme_fits, gst_due_shift).
+// (0023_composition_gst.sql: gst_scheme_fits; 0016_multi_gstin.sql: gst_due_shift).
 
-export const GST_SCHEMES = ["monthly", "qrmp"] as const;
+export const GST_SCHEMES = ["monthly", "qrmp", "composition"] as const;
 export type GstScheme = (typeof GST_SCHEMES)[number];
-export const GST_SCHEME_LABELS: Record<GstScheme, string> = { monthly: "Monthly", qrmp: "QRMP (quarterly)" };
+export const GST_SCHEME_LABELS: Record<GstScheme, string> = {
+  monthly: "Monthly",
+  qrmp: "QRMP (quarterly)",
+  composition: "Composition",
+};
 
-/** Per GSTIN: a short name such as "Mumbai branch", and Monthly or QRMP. */
+/** Per GSTIN: a short name such as "Mumbai branch", and Monthly, QRMP or Composition. */
 export type GstinDetail = { label?: string; scheme?: GstScheme };
 export type GstinInfo = Record<string, GstinDetail>;
 
@@ -44,18 +48,50 @@ export function gstDueShift(code: string | null | undefined, gstin: string | nul
   return QRMP_24TH_STATES.has(gstin.slice(0, 2)) ? 2 : 0;
 }
 
-/** Monthly returns go to monthly GSTINs, QRMP returns and PMT-06 to QRMP ones, the rest to all. */
+const COMPOSITION_RETURNS = ["CMP08", "GSTR4"];
+const REGULAR_RETURNS = ["GSTR1", "GSTR3B", "GSTR1Q", "GSTR3BQ", "PMT06", "GSTR9"];
+
+/** CMP-08 and GSTR-4: only for GSTINs set to Composition. */
+export function isCompositionReturn(code: string): boolean {
+  return COMPOSITION_RETURNS.includes(code.toUpperCase());
+}
+
+/**
+ * Is this return on the right side of the composition / regular line? CMP-08
+ * and GSTR-4 need the GSTIN to be set to Composition (not set counts as
+ * regular); GSTR-1, GSTR-3B, PMT-06 and GSTR-9 need it not to be.
+ */
+export function gstCompositionFits(code: string, scheme: GstScheme | undefined | null): boolean {
+  if (isCompositionReturn(code)) return scheme === "composition";
+  if (REGULAR_RETURNS.includes(code.toUpperCase())) return scheme !== "composition";
+  return true;
+}
+
+/** Monthly returns go to monthly GSTINs, QRMP returns and PMT-06 to QRMP ones, CMP-08 and GSTR-4 to composition ones, the rest to all. */
 export function gstSchemeFits(code: string, scheme: GstScheme | undefined | null): boolean {
+  if (!gstCompositionFits(code, scheme)) return false;
   const c = code.toUpperCase();
   if (c === "GSTR1" || c === "GSTR3B") return scheme !== "qrmp";
   if (c === "GSTR1Q" || c === "GSTR3BQ" || c === "PMT06") return scheme !== "monthly";
   return true;
 }
 
-/** The GSTINs a GST compliance applies to by default: those that fit, or all if none fits. */
+/**
+ * The GSTINs a GST compliance applies to by default: those that fit. If none
+ * fits, all of them, but never across the composition / regular line.
+ */
 export function defaultMappingGstins(code: string, gstins: string[], info: GstinInfo): string[] {
   const fit = gstins.filter((g) => gstSchemeFits(code, info[g]?.scheme));
-  return fit.length ? fit : gstins;
+  return fit.length ? fit : gstins.filter((g) => gstCompositionFits(code, info[g]?.scheme));
+}
+
+/**
+ * May this GST compliance be mapped to the client in bulk? No for a regular
+ * return when every GSTIN is composition, and for CMP-08 / GSTR-4 when none is.
+ */
+export function gstFitsClient(code: string, gstins: string[], info: GstinInfo | null | undefined): boolean {
+  if (!gstins.length) return !isCompositionReturn(code);
+  return gstins.some((g) => gstCompositionFits(code, info?.[g]?.scheme));
 }
 
 /** "Mumbai branch" if the GSTIN has a name, else the GSTIN itself. */
@@ -94,7 +130,7 @@ export function cleanGstinInfo(raw: unknown, gstins: string[]): GstinInfo {
     const entry: GstinDetail = {};
     const l = typeof label === "string" ? label.trim().slice(0, GSTIN_LABEL_MAX) : "";
     if (l) entry.label = l;
-    if (scheme === "monthly" || scheme === "qrmp") entry.scheme = scheme;
+    if ((GST_SCHEMES as readonly unknown[]).includes(scheme)) entry.scheme = scheme as GstScheme;
     if (entry.label || entry.scheme) out[g] = entry;
   }
   return out;
