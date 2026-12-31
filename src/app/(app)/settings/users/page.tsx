@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Select } from "@/components/ui/input";
 import { NotAllowed } from "../../not-allowed";
+import { UserRow } from "./user-row";
 import { AddUserForm } from "./add-user-form";
 import { RoleAccessTable } from "./role-access-table";
 import { roleTicks } from "@/lib/permissions";
@@ -57,7 +58,7 @@ export default async function UsersPage() {
         <CardHeader>
           <CardTitle>Team</CardTitle>
           <CardDescription>
-            Deactivating a user blocks their login. Their history stays in the records.
+            Click Edit to change a name or mobile number. Deactivating a user blocks their login. Their history stays in the records.
           </CardDescription>
         </CardHeader>
         <CardContent className="overflow-x-auto">
@@ -77,11 +78,12 @@ export default async function UsersPage() {
               {(users ?? []).map((u) => {
                 const isSelf = u.id === session.user.id;
                 return (
-                  <tr key={u.id} className={u.active ? "" : "text-muted-foreground"}>
-                    <td className="py-2 pr-4">
-                      {u.name}
-                      {isSelf && <span className="ml-1 text-xs text-muted-foreground">(you)</span>}
-                    </td>
+                  <UserRow
+                    key={u.id}
+                    user={{ id: u.id, name: u.name, email: u.email, mobile: u.mobile, active: u.active }}
+                    isSelf={isSelf}
+                    columns={6}
+                  >
                     <td className="py-2 pr-4">{u.email}</td>
                     <td className="py-2 pr-4">{u.mobile}</td>
                     <td className="py-2 pr-4">
@@ -118,7 +120,7 @@ export default async function UsersPage() {
                         </form>
                       )}
                     </td>
-                  </tr>
+                  </UserRow>
                 );
               })}
             </tbody>
