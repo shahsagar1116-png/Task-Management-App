@@ -95,10 +95,15 @@ export function unknownFields(text: string): string[] {
   return [...out];
 }
 
-/** 10-digit Indian mobile → "91XXXXXXXXXX" for wa.me. Null if not a valid number. */
+/**
+ * The number wa.me needs: country code first, no +. A 10-digit Indian mobile
+ * gets 91; a foreign number is saved with its + and country code (see
+ * normalizePhone in clients.ts) and keeps its own. Null if not a valid number.
+ */
 export function whatsappNumber(text: string | null | undefined): string | null {
   if (!text) return null;
   let d = text.replace(/[\s\-().]/g, "");
+  if (/^\+(?!91)[1-9][0-9]{7,14}$/.test(d)) return d.slice(1);
   if (d.startsWith("+")) d = d.slice(1);
   if (d.length === 12 && d.startsWith("91")) d = d.slice(2);
   if (d.length === 11 && d.startsWith("0")) d = d.slice(1);

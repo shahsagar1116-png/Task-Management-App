@@ -103,7 +103,7 @@ export function ClientForm({ id, initial, staff, reviewers, firmTags, nextCode }
         <Field label="Contact person">
           <Input name="contact_person" defaultValue={v.contact_person} className={field} />
         </Field>
-        <Field label="Mobile">
+        <Field label="Mobile" hint="Outside India, start with the country code, e.g. +1 212 555 0123 (US).">
           <Input name="mobile" defaultValue={v.mobile} inputMode="tel" placeholder="98xxxxxxxx" className={field} />
         </Field>
         <Field label="WhatsApp number" hint="Left blank, the mobile number is used.">
