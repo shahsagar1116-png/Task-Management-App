@@ -692,6 +692,45 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   await db.exec(`update clients set default_reviewer_id='${S}' where id='${cl}'`);
   t = await make("engine 3", "recurring"); check("a staff member is never the reviewer", t.reviewer_id === null, t);
 }
+// A reviewer per compliance, and in bulk (0027)
+{
+  const ty = Object.fromEntries((await q(`select code, id from compliance_types where firm_id='${firmA}'`)).rows.map((x) => [x.code, x.id]));
+  const cl = (await as(P, `insert into clients (name, default_reviewer_id) values ('Two jobs','${M}') returning id`)).rows[0].id;
+  const map = (code, rev) => as(P, `insert into client_compliances (client_id, compliance_type_id, start_period, reviewer_id) values ('${cl}','${ty[code]}','Jan-2027',${rev ? `'${rev}'` : "null"})`);
+  await map("GSTR3B", P); await map("TDSPAY", null);
+  const make = async (code, period, status = "in_progress") => {
+    await db.exec(`select set_config('request.jwt.claim.sub','',false)`);
+    return (await q(`insert into tasks (firm_id, client_id, compliance_type_id, period_label, title, assigned_to, source, status) values ('${firmA}','${cl}',${code ? `'${ty[code]}'` : "null"},'${period}','${code} ${period}','${S}','recurring','${status}') returning id, reviewer_id`)).rows[0];
+  };
+  const rev = async (id) => (await q(`select reviewer_id from tasks where id='${id}'`)).rows[0].reviewer_id;
+  const set = (uid, types, to, tasks = true, id = cl) => as(uid, `select public.set_reviewers(array['${id}']::uuid[], ${types ? `array[${types.map((c) => `'${ty[c]}'`)}]::uuid[]` : "null"}, ${to ? `'${to}'` : "null"}, ${tasks}) r`);
+  const g = await make("GSTR3B", "Jan-2027"), d = await make("TDSPAY", "Jan-2027"), other = await make(null, "x");
+  check("task starts with the compliance's reviewer", g.reviewer_id === P, g);
+  check("otherwise with the client's reviewer", d.reviewer_id === M && other.reviewer_id === M, [d, other]);
+  await db.exec(`update tasks set reviewer_id=null where id='${g.id}'`);
+  r = await as(P, `update tasks set status='ready_for_review' where id='${g.id}' returning reviewer_id`); check("sent for review: the compliance's reviewer", r.rows?.[0]?.reviewer_id === P, r);
+  await db.exec(`update users set active=false where id='${P}'`);
+  check("compliance reviewer with login off: the client's reviewer", (await make("GSTR3B", "Feb-2027")).reviewer_id === M);
+  await db.exec(`update users set active=true where id='${P}'`);
+
+  r = await set(P, null, P); check("client's reviewer changed, own-reviewer compliance left alone", r.rows?.[0].r.changed === 1 && r.rows[0].r.tasks === 2 && await rev(d.id) === P && await rev(other.id) === P, r);
+  r = await set(P, ["GSTR3B", "TDSPAY"], M); check("bulk change of compliances and open tasks", r.rows?.[0].r.changed === 2 && await rev(g.id) === M && await rev(d.id) === M && await rev(other.id) === P, r);
+  r = await set(P, ["TDSPAY"], null, false); check("without the tick, tasks stay", r.rows?.[0].r.changed === 1 && r.rows[0].r.tasks === 0 && await rev(d.id) === M, r);
+  r = await set(P, ["TDSPAY"], null); check("blank: tasks go to the client's reviewer", await rev(d.id) === P, r);
+  await db.exec(`select set_config('request.jwt.claim.sub','',false); update tasks set status='not_applicable', status_reason='x' where id='${d.id}'`);
+  await set(P, ["TDSPAY"], M); check("closed tasks are not changed", await rev(d.id) === P);
+  await as(P, `update clients set default_reviewer_id=null where id='${cl}'`);
+  await set(P, ["GSTR3B"], null); check("a task in review never loses its reviewer", await rev(g.id) === M);
+  r = await set(P, ["GSTR3B"], S); check("staff cannot be made reviewer", !!r.error, r);
+  r = await set(P, ["GSTR3B"], O); check("nor someone of another firm", !!r.error, r);
+  r = await set(S, ["GSTR3B"], M); check("staff cannot change reviewers", !!r.error, r);
+  r = await set(S, null, M, false); check("staff cannot change clients' reviewers", !!r.error, r);
+  r = await set(O, ["GSTR3B"], O); check("another firm changes nothing", r.rows?.[0].r.changed === 0 && r.rows[0].r.tasks === 0, r);
+  await as(P, `select public.set_role_permission('manager','tasks_all',false)`);
+  r = await set(M, ["TDSPAY"], P); check("without 'give work to others' tasks cannot be changed", !!r.error, r);
+  r = await set(M, ["TDSPAY"], P, false); check("but the compliance setting can", r.rows?.[0].r.changed === 1, r);
+  await as(P, `select public.set_role_permission('manager','tasks_all',true)`);
+}
 // Go-live due dates (0025): run again over a filled calendar
 {
   const T = Object.fromEntries((await q(`select code, id, default_due_rule rule from compliance_types where firm_id='${firmA}'`)).rows.map((x) => [x.code, x]));
