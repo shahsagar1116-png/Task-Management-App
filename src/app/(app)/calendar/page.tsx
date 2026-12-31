@@ -19,6 +19,7 @@ import {
   weekDays,
   type CalendarTone,
 } from "@/lib/calendar";
+import { holidayOn, type Holiday } from "@/lib/holidays";
 import { Card } from "@/components/ui/card";
 import { Alert } from "@/components/ui/alert";
 import { Avatar } from "@/components/ui/avatar";
@@ -45,6 +46,9 @@ const BUSY_DAY = 5;
 /** Tasks shown inside a month cell before "+N more". */
 const CELL_LIMIT = 3;
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/** Holidays are striped: a pattern, so they do not mix with the task colours. */
+const HOLIDAY_STRIPES =
+  "bg-[repeating-linear-gradient(135deg,var(--color-rose-50)_0_6px,var(--color-white)_6px_12px)]";
 const UUID = /^[0-9a-f-]{36}$/i;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
@@ -76,7 +80,19 @@ export default async function CalendarPage({
       return q.order("due_date").order("title").order("id").returns<CalTask[]>();
     }, 5000);
   const guess = staffParam === "none" || UUID.test(staffParam) ? staffParam : "";
-  const [session, users, first] = await Promise.all([requireSession(), userOptions(), fetchTasks(guess)]);
+  const [session, users, first, holidays] = await Promise.all([
+    requireSession(),
+    userOptions(),
+    fetchTasks(guess),
+    supabase
+      .from("firm_holidays")
+      .select("id, day, name")
+      .eq("is_deleted", false)
+      .gte("day", from)
+      .lte("day", to)
+      .returns<Holiday[]>(),
+  ]);
+  const holidayNames = new Map((holidays.data ?? []).map((h) => [h.day, h.name]));
   // Without "See all tasks" the database returns the person's own tasks and the
   // ones they review; the calendar shows their own. The first fetch covers that
   // unless the address named someone else.
@@ -109,6 +125,7 @@ export default async function CalendarPage({
 
   const week = weekDays(day);
   const selected = byDay.get(day) ?? [];
+  const selectedHoliday = holidayOn(day, holidayNames);
   const legend: CalendarTone[] = ["overdue", "not_started", "waiting_on_client", "in_progress", "ready_for_review", "filed"];
   const whose = !seesAll
     ? "Your tasks"
@@ -133,6 +150,7 @@ export default async function CalendarPage({
       </div>
 
       {error && <Alert tone="error">Could not load tasks: {error.message}</Alert>}
+      {holidays.error && <Alert tone="error">Could not load holidays: {holidays.error.message}</Alert>}
 
       {/* Month numbers */}
       <div className="grid grid-cols-4 gap-2 sm:gap-3">
@@ -176,27 +194,34 @@ export default async function CalendarPage({
             const busy = list.length >= BUSY_DAY;
             const isToday = d === today;
             const isSel = d === day;
+            const holiday = holidayOn(d, holidayNames);
             return (
               <div
                 key={d}
                 className={cn(
                   "group relative flex min-h-[7.5rem] flex-col gap-1 border-b border-r p-1.5 lg:min-h-[8.5rem]",
                   i % 7 === 6 && "border-r-0",
-                  other ? "bg-slate-50/60" : "bg-white",
+                  holiday ? HOLIDAY_STRIPES : other ? "bg-slate-50/60" : "bg-white",
                   isSel && "ring-2 ring-inset ring-indigo-500",
                 )}
               >
                 {/* The whole cell opens the day; the task chips sit on top of it. */}
-                <Link href={url(d)} scroll={false} className="absolute inset-0 hover:bg-indigo-50/40" aria-label={`Tasks due ${formatDate(d)}`} />
-                <div className="pointer-events-none relative flex items-center justify-between">
+                <Link href={url(d)} scroll={false} className="absolute inset-0 hover:bg-indigo-50/40" aria-label={`Tasks due ${formatDate(d)}${holiday ? ` (holiday: ${holiday})` : ""}`} />
+                <div className="pointer-events-none relative flex items-start justify-between gap-1">
                   <span
                     className={cn(
                       "flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-xs font-semibold",
-                      isToday ? "bg-indigo-600 text-white" : other ? "text-slate-400" : "text-slate-700",
+                      isToday ? "bg-indigo-600 text-white" : holiday ? (other ? "text-rose-300" : "text-rose-600") : other ? "text-slate-400" : "text-slate-700",
                     )}
                   >
                     {Number(d.slice(8))}
                   </span>
+                  {/* Sundays need no name: the column says it. */}
+                  {holiday && holidayNames.has(d) && (
+                    <span className={cn("mt-1 min-w-0 flex-1 break-words text-[0.7rem] font-semibold leading-tight text-rose-700", other && "opacity-60")}>
+                      {holiday}
+                    </span>
+                  )}
                   {list.length > 0 && (
                     <span
                       className={cn(
@@ -242,6 +267,7 @@ export default async function CalendarPage({
         <div className="flex items-center gap-2 border-b px-4 py-3">
           <h2 className="font-semibold">
             Due on {shortDay(day)} {day === today && <span className="ml-1 rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">Today</span>}
+            {selectedHoliday && <HolidayBadge name={selectedHoliday} />}
           </h2>
           <span className="ml-auto text-sm text-muted-foreground">
             {selected.length === 0 ? "Nothing due" : `${selected.length} task${selected.length === 1 ? "" : "s"}`}
@@ -275,12 +301,14 @@ export default async function CalendarPage({
         {week.map((d) => {
           const list = byDay.get(d) ?? [];
           const isToday = d === today;
+          const holiday = holidayOn(d, holidayNames);
           return (
             <Card key={d} className={cn("overflow-hidden", isToday && "ring-2 ring-indigo-500")}>
-              <div className={cn("flex items-center gap-2 px-4 py-2.5", list.length > 0 && "border-b", isToday ? "bg-indigo-50/70" : "bg-slate-50/70")}>
-                <span className={cn("text-sm font-semibold", isToday ? "text-indigo-700" : "text-slate-800")}>{shortDay(d)}</span>
+              <div className={cn("flex items-center gap-2 px-4 py-2.5", list.length > 0 && "border-b", holiday ? HOLIDAY_STRIPES : isToday ? "bg-indigo-50/70" : "bg-slate-50/70")}>
+                <span className={cn("shrink-0 text-sm font-semibold", holiday ? "text-rose-600" : isToday ? "text-indigo-700" : "text-slate-800")}>{shortDay(d)}</span>
                 {isToday && <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[0.65rem] font-semibold text-white">Today</span>}
-                <span className={cn("ml-auto text-xs", list.length >= BUSY_DAY ? "font-semibold text-slate-900" : "text-muted-foreground")}>
+                {holiday && <HolidayBadge name={holiday} />}
+                <span className={cn("ml-auto shrink-0 text-xs", list.length >= BUSY_DAY ? "font-semibold text-slate-900" : "text-muted-foreground")}>
                   {list.length === 0 ? "Nothing due" : `${list.length} task${list.length === 1 ? "" : "s"}`}
                 </span>
               </div>
@@ -324,7 +352,20 @@ function Legend({ tones }: { tones: CalendarTone[] }) {
           {CALENDAR_TONE_LABELS[t]}
         </span>
       ))}
+      <span className="inline-flex items-center gap-1.5">
+        <span aria-hidden className={cn("h-3 w-4 rounded-sm ring-1 ring-inset ring-rose-300", HOLIDAY_STRIPES)} />
+        Holiday
+      </span>
     </div>
+  );
+}
+
+/** "Holiday: Republic Day", or just "Holiday" on a Sunday (the date already says Sun). */
+function HolidayBadge({ name }: { name: string }) {
+  return (
+    <span className="ml-1 inline-block rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700 ring-1 ring-inset ring-rose-200">
+      {name === "Sunday" ? "Holiday" : `Holiday: ${name}`}
+    </span>
   );
 }
 
