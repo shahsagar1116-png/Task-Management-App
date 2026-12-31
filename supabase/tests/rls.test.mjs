@@ -692,7 +692,7 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   await db.exec(`update clients set default_reviewer_id='${S}' where id='${cl}'`);
   t = await make("engine 3", "recurring"); check("a staff member is never the reviewer", t.reviewer_id === null, t);
 }
-// Go-live due dates (0024): run again over a filled calendar
+// Go-live due dates (0025): run again over a filled calendar
 {
   const T = Object.fromEntries((await q(`select code, id, default_due_rule rule from compliance_types where firm_id='${firmA}'`)).rows.map((x) => [x.code, x]));
   check("TCS return follows the TDS dates", T.TCSRET.rule === "M+1:31; Mar=M+2:31", T.TCSRET);
@@ -708,7 +708,7 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   const cl = (await as(P, `insert into clients (name) values ('Co') returning id`)).rows[0].id;
   await as(P, `insert into client_compliances (client_id, compliance_type_id, start_period) values ('${cl}','${T.AOC4.id}','FY 2025-26')`);
   await db.exec(`select set_config('request.jwt.claim.sub','',false)`);
-  const file = fs.readFileSync(new URL("0024_golive_due_dates.sql", dir), "utf8");
+  const file = fs.readFileSync(new URL("0025_golive_due_dates.sql", dir), "utf8");
   await db.exec(file); await db.exec(file);
   const d = Object.fromEntries((await q(`select t.code||' '||d.period_label k, d.due_date::text due, d.extended_due_date::text ext, d.notes from due_dates d join compliance_types t on t.id=d.compliance_type_id where d.firm_id='${firmA}' and not d.is_deleted`)).rows.map((x) => [x.k, x]));
   check("upcoming TCS dates move to the month end, past ones stay", d["TCSRET Q2 FY 2026-27"].due === "2026-10-15" && d["TCSRET Q3 FY 2026-27"].due === "2027-01-31" && d["TCSRET Q4 FY 2026-27"].due === "2027-05-31", d);
