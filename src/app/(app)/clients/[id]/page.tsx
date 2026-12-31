@@ -17,7 +17,7 @@ import { DeleteClientButton } from "./delete-button";
 import { GST_SCHEME_LABELS, defaultMappingGstins, gstCompositionFits, gstState, isCompositionReturn, gstinName, type GstinInfo } from "@/lib/gst";
 import { MappingForm, type MappingRow } from "./mapping-form";
 import { defaultStartPeriod, periodOptions, todayIst } from "@/lib/compliance";
-import { listComplianceTypes } from "@/lib/compliance-db";
+import { listComplianceTypes, openExtensions } from "@/lib/compliance-db";
 
 export const metadata = { title: "Client" };
 
@@ -209,8 +209,9 @@ async function EditCompliances({
   staff: { id: string; name: string }[];
 }) {
   const supabase = await createClient();
-  const [{ types }, { data: maps }] = await Promise.all([
+  const [{ types }, extended, { data: maps }] = await Promise.all([
     listComplianceTypes(supabase),
+    openExtensions(supabase),
     supabase
       .from("client_compliances")
       .select("compliance_type_id, assigned_to, start_period, end_period, active, gstins")
@@ -243,7 +244,7 @@ async function EditCompliances({
     .map((t) => {
       const m = byType.get(t.id);
       const periods = periodOptions(t);
-      const start = m?.start_period ?? defaultStartPeriod(t);
+      const start = m?.start_period ?? defaultStartPeriod(t, undefined, extended.get(t.id));
       return {
         typeId: t.id,
         name: t.name,

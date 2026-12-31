@@ -4,6 +4,7 @@ import {
   COMPLIANCE_TYPE_COLUMNS,
   calendarForFy,
   defaultFillYears,
+  todayIst,
   type ComplianceType,
 } from "@/lib/compliance";
 import { fetchAll } from "@/lib/supabase/fetch-all";
@@ -14,6 +15,21 @@ export async function listComplianceTypes(supabase: SupabaseClient, opts: { incl
   if (!opts.includeDeleted) q = q.eq("is_deleted", false);
   const { data, error } = await q.order("category").order("code").returns<ComplianceType[]>();
   return { types: data ?? [], error: error?.message ?? null };
+}
+
+/** Periods extended to today or later, per compliance type id (for defaultStartPeriod). */
+export async function openExtensions(supabase: SupabaseClient): Promise<Map<string, Set<string>>> {
+  const { data } = await supabase
+    .from("due_dates")
+    .select("compliance_type_id, period_label")
+    .eq("is_deleted", false)
+    .gte("extended_due_date", todayIst())
+    .returns<{ compliance_type_id: string; period_label: string }[]>();
+  const out = new Map<string, Set<string>>();
+  for (const r of data ?? []) {
+    out.set(r.compliance_type_id, (out.get(r.compliance_type_id) ?? new Set()).add(r.period_label));
+  }
+  return out;
 }
 
 /**

@@ -249,10 +249,13 @@ export function periodOptions(
 /**
  * Where a new mapping should start: the first period whose due date is today
  * or later (so a GSTR-3B mapping made on 05-12-2026 starts at Nov-2026).
+ * extended = periods of this compliance that the calendar shows as extended to
+ * today or later (openExtensions()); they are still to be filed, so they count.
  */
 export function defaultStartPeriod(
   type: Pick<ComplianceType, "frequency" | "default_due_rule" | "annual_label">,
   today: string = todayIst(),
+  extended?: ReadonlySet<string>,
 ): string {
   const fy = fyStartYear(today);
   const rule = parseRule(type.default_due_rule);
@@ -260,7 +263,7 @@ export function defaultStartPeriod(
   if (rule) {
     for (const p of periods) {
       const due = dueDateFor(rule, p.end);
-      if (due && due >= today) return p.label;
+      if ((due && due >= today) || extended?.has(p.label)) return p.label;
     }
   }
   return periods.find((p) => p.start <= today && today <= p.end)?.label ?? periods[0]?.label ?? "";

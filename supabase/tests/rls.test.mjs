@@ -692,6 +692,32 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   await db.exec(`update clients set default_reviewer_id='${S}' where id='${cl}'`);
   t = await make("engine 3", "recurring"); check("a staff member is never the reviewer", t.reviewer_id === null, t);
 }
+// Go-live due dates (0024): run again over a filled calendar
+{
+  const T = Object.fromEntries((await q(`select code, id, default_due_rule rule from compliance_types where firm_id='${firmA}'`)).rows.map((x) => [x.code, x]));
+  check("TCS return follows the TDS dates", T.TCSRET.rule === "M+1:31; Mar=M+2:31", T.TCSRET);
+  const add = (code, label, start, due, ext = "null", note = "null") =>
+    q(`insert into due_dates (firm_id, compliance_type_id, period_label, period_start, due_date, extended_due_date, notes) values ('${firmA}','${T[code].id}','${label}','${start}','${due}',${ext},${note})
+       on conflict (firm_id, compliance_type_id, period_label) where not is_deleted do update set due_date=excluded.due_date, extended_due_date=excluded.extended_due_date, notes=excluded.notes`);
+  await add("TCSRET", "Q2 FY 2026-27", "2026-07-01", "2026-10-15");
+  await add("TCSRET", "Q3 FY 2026-27", "2026-10-01", "2027-01-15");
+  await add("TCSRET", "Q4 FY 2026-27", "2027-01-01", "2027-05-15");
+  await add("AOC4", "FY 2025-26", "2025-04-01", "2026-10-30");
+  await add("MGT7", "FY 2025-26", "2025-04-01", "2026-11-29", "'2027-02-10'", "'by hand'");
+  await add("GSTR3B", "Nov-2026", "2026-11-01", "2026-12-20", "null", "'Test extension'");
+  const cl = (await as(P, `insert into clients (name) values ('Co') returning id`)).rows[0].id;
+  await as(P, `insert into client_compliances (client_id, compliance_type_id, start_period) values ('${cl}','${T.AOC4.id}','FY 2025-26')`);
+  await db.exec(`select set_config('request.jwt.claim.sub','',false)`);
+  const file = fs.readFileSync(new URL("0024_golive_due_dates.sql", dir), "utf8");
+  await db.exec(file); await db.exec(file);
+  const d = Object.fromEntries((await q(`select t.code||' '||d.period_label k, d.due_date::text due, d.extended_due_date::text ext, d.notes from due_dates d join compliance_types t on t.id=d.compliance_type_id where d.firm_id='${firmA}' and not d.is_deleted`)).rows.map((x) => [x.k, x]));
+  check("upcoming TCS dates move to the month end, past ones stay", d["TCSRET Q2 FY 2026-27"].due === "2026-10-15" && d["TCSRET Q3 FY 2026-27"].due === "2027-01-31" && d["TCSRET Q4 FY 2026-27"].due === "2027-05-31", d);
+  check("AOC-4 extended, original date kept", d["AOC4 FY 2025-26"].due === "2026-10-30" && d["AOC4 FY 2025-26"].ext === "2027-01-31", d);
+  check("an extension entered by hand is kept", d["MGT7 FY 2025-26"].ext === "2027-02-10" && d["MGT7 FY 2025-26"].notes === "by hand", d);
+  check("test note cleared", d["GSTR3B Nov-2026"].notes === null && d["GSTR3B Nov-2026"].due === "2026-12-20", d);
+  r = await as(P, `select period_label, due_date::text d from public.generate_recurring_tasks(true, 30, '2027-01-01') where client_id='${cl}'`);
+  check("extended AOC-4 becomes a task on 1 January", r.rows?.length === 1 && r.rows[0].period_label === "FY 2025-26" && r.rows[0].d === "2027-01-31", r);
+}
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);
 r = await as(S2, `select count(*)::int n from users`); check("inactive user sees nothing", r.rows?.[0].n === 0, r);

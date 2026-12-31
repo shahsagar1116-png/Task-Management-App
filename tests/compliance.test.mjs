@@ -90,6 +90,9 @@ test("mapping start period and checks", () => {
   assert.equal(defaultStartPeriod(type("monthly", "M+1:20"), "2026-12-05"), "Nov-2026");
   assert.equal(defaultStartPeriod(type("monthly", "M+1:20"), "2026-12-21"), "Dec-2026");
   assert.equal(defaultStartPeriod(type("annual", "M+4:31", "AY"), "2026-12-05"), "AY 2027-28");
+  // MGT-7 of FY 2025-26 was due on 29-11-2026 but is extended to 31-01-2027
+  assert.equal(defaultStartPeriod(type("annual", "M+8:29"), "2027-01-01"), "FY 2026-27");
+  assert.equal(defaultStartPeriod(type("annual", "M+8:29"), "2027-01-01", new Set(["FY 2025-26"])), "FY 2025-26");
   assert.equal(checkMappingPeriods(type("monthly"), "Nov-2026", ""), null);
   assert.match(checkMappingPeriods(type("monthly"), "Q3 FY 2026-27", ""), /not a valid monthly/);
   assert.match(checkMappingPeriods(type("monthly"), "Nov-2026", "Oct-2026"), /before/);

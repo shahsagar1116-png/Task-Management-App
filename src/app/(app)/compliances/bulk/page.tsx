@@ -6,6 +6,7 @@ import { fetchAll } from "@/lib/supabase/fetch-all";
 import { CLIENT_TYPES, CLIENT_TYPE_LABELS, TAG_MAX_LENGTH, cleanTag } from "@/lib/clients";
 import { gstFitsClient, isCompositionReturn, type GstinInfo } from "@/lib/gst";
 import { FREQUENCY_LABELS, defaultStartPeriod, periodOptions } from "@/lib/compliance";
+import { openExtensions } from "@/lib/compliance-db";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
@@ -33,7 +34,7 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
   const show = one(sp.show) || "all"; // all | unmapped | mapped
 
   const supabase = await createClient();
-  const { types, staff, tags } = await listsP;
+  const [{ types, staff, tags }, extended] = await Promise.all([listsP, openExtensions(supabase)]);
   const mappable = types.filter((t) => t.frequency !== "one-time");
   const type = mappable.find((t) => t.id === typeId);
   const staffName = new Map(staff.map((s) => [s.id, s.name]));
@@ -211,7 +212,7 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
               clients={clients}
               staff={staff.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name }))}
               periods={periodOptions(type)}
-              defaultStart={defaultStartPeriod(type)}
+              defaultStart={defaultStartPeriod(type, undefined, extended.get(type.id))}
             />
           </CardContent>
         </Card>
