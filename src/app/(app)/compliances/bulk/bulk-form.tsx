@@ -1,11 +1,13 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label, Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { bulkMap, type BulkFormState } from "../actions";
+import { SortHeader } from "@/components/ui/sort-header";
 import { Tags } from "@/components/ui/tag";
+import { CLIENT_SORT_LABELS, NO_TAG, parseClientSort, sortClients, type ClientSort } from "@/lib/clients";
 
 export type BulkClient = {
   id: string;
@@ -33,7 +35,34 @@ export function BulkForm({
 }) {
   const [state, action, pending] = useActionState<BulkFormState, FormData>(bulkMap, {});
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const allPicked = clients.length > 0 && picked.size === clients.length;
+  // Tag and order work on the list already loaded, so ticks are never lost.
+  const [tag, setTag] = useState("");
+  const [sort, setSort] = useState<ClientSort>("name");
+  const tagChoices = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const c of clients) for (const t of c.tags) n.set(t, (n.get(t) ?? 0) + 1);
+    if (tag && tag !== NO_TAG && !n.has(tag)) n.set(tag, 0);
+    return [...n].sort((a, b) => a[0].localeCompare(b[0], "en", { sensitivity: "base" }));
+  }, [clients, tag]);
+  const shown = useMemo(
+    () => sortClients(clients.filter((c) => !tag || (tag === NO_TAG ? c.tags.length === 0 : c.tags.includes(tag))), sort),
+    [clients, tag, sort],
+  );
+  // Ticked clients the tag filter hides still count, and are sent with the form.
+  const shownIds = new Set(shown.map((c) => c.id));
+  const pickedHidden = clients.filter((c) => picked.has(c.id) && !shownIds.has(c.id));
+  const pickedShown = shown.filter((c) => picked.has(c.id)).length;
+  const pickedCount = pickedShown + pickedHidden.length;
+  const allPicked = shown.length > 0 && pickedShown === shown.length;
+  const toggleAll = () =>
+    setPicked((p) => {
+      const n = new Set(p);
+      for (const c of shown) {
+        if (allPicked) n.delete(c.id);
+        else n.add(c.id);
+      }
+      return n;
+    });
   const toggle = (id: string) =>
     setPicked((p) => {
       const n = new Set(p);
@@ -78,6 +107,38 @@ export function BulkForm({
         </div>
       </div>
 
+      {pickedHidden.map((c) => (
+        <input key={c.id} type="hidden" name="client" value={c.id} />
+      ))}
+
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex w-full flex-col gap-1.5 sm:w-56">
+          <Label htmlFor="show-tag">Show clients tagged</Label>
+          <Select id="show-tag" value={tag} onChange={(e) => setTag(e.target.value)}>
+            <option value="">All clients ({clients.length})</option>
+            <option value={NO_TAG}>No tag ({clients.filter((c) => c.tags.length === 0).length})</option>
+            {tagChoices.map(([t, n]) => (
+              <option key={t} value={t}>
+                {t} ({n})
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="flex w-full flex-col gap-1.5 sm:w-56">
+          <Label htmlFor="sort-by">Sort by</Label>
+          <Select id="sort-by" value={sort} onChange={(e) => setSort(parseClientSort(e.target.value))}>
+            {Object.entries(CLIENT_SORT_LABELS).map(([v, label]) => (
+              <option key={v} value={v}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <span className="text-sm text-muted-foreground sm:pb-2">
+          {shown.length === clients.length ? `${clients.length} client(s) listed` : `${shown.length} of ${clients.length} clients listed`}
+        </span>
+      </div>
+
       <div className="overflow-x-auto rounded-lg border">
         <table className="w-full min-w-[700px] text-left text-sm">
           <thead className="border-b bg-muted/50 text-muted-foreground">
@@ -85,19 +146,19 @@ export function BulkForm({
               <th className="w-10 px-3 py-2">
                 <input
                   type="checkbox"
-                  aria-label="Tick all"
+                  aria-label="Tick all clients listed"
                   checked={allPicked}
-                  onChange={() => setPicked(allPicked ? new Set() : new Set(clients.map((c) => c.id)))}
+                  onChange={toggleAll}
                 />
               </th>
-              <th className="px-3 py-2 font-medium">Code</th>
-              <th className="px-3 py-2 font-medium">Client</th>
+              <SortHeader column="code" label="Code" sort={sort} onSort={setSort} className="px-3 py-2 font-medium" />
+              <SortHeader column="name" label="Client" sort={sort} onSort={setSort} className="px-3 py-2 font-medium" />
               <th className="px-3 py-2 font-medium">Assigned staff</th>
               <th className="px-3 py-2 font-medium">Already mapped?</th>
             </tr>
           </thead>
           <tbody className="divide-y">
-            {clients.map((c) => (
+            {shown.map((c) => (
               <tr key={c.id} className="hover:bg-muted/40" onClick={() => toggle(c.id)}>
                 <td className="px-3 py-2">
                   <input
@@ -124,7 +185,7 @@ export function BulkForm({
                 </td>
               </tr>
             ))}
-            {clients.length === 0 && (
+            {shown.length === 0 && (
               <tr>
                 <td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">
                   No active clients match these filters.
@@ -135,11 +196,20 @@ export function BulkForm({
         </table>
       </div>
 
-      <div className="flex items-center gap-3">
-        <Button type="submit" disabled={pending || picked.size === 0}>
-          {pending ? "Applying…" : `Apply ${typeName} to ${picked.size} client${picked.size === 1 ? "" : "s"}`}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" disabled={pending || pickedCount === 0}>
+          {pending ? "Applying…" : `Apply ${typeName} to ${pickedCount} client${pickedCount === 1 ? "" : "s"}`}
         </Button>
-        <span className="text-sm text-muted-foreground">{clients.length} client(s) listed</span>
+        {pickedCount > 0 && (
+          <Button type="button" variant="ghost" onClick={() => setPicked(new Set())}>
+            Untick all
+          </Button>
+        )}
+        {pickedHidden.length > 0 && (
+          <span className="text-sm text-amber-700">
+            Includes {pickedHidden.length} ticked client{pickedHidden.length === 1 ? "" : "s"} not in the list above.
+          </span>
+        )}
       </div>
       <p className="text-xs text-muted-foreground">
         For a GST return, a client with more than one GSTIN gets it for each GSTIN whose Monthly / QRMP / Composition

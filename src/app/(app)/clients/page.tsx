@@ -3,12 +3,13 @@ import Link from "next/link";
 import { Avatar, Person } from "@/components/ui/avatar";
 import { MobileCollapse } from "@/components/ui/mobile-collapse";
 import { provisionalSession, requireSession, can } from "@/lib/session";
-import { CLIENT_TYPES, CLIENT_TYPE_LABELS } from "@/lib/clients";
+import { CLIENT_SORT_LABELS, CLIENT_TYPES, CLIENT_TYPE_LABELS, NO_TAG, type ClientSort } from "@/lib/clients";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Alert } from "@/components/ui/alert";
+import { SortHeader } from "@/components/ui/sort-header";
 import { Tags } from "@/components/ui/tag";
 import { PAGE_SIZE, findClients, parseFilters, type ClientFilters } from "./query";
 import { pageLists } from "../page-lists";
@@ -24,6 +25,7 @@ function filterUrl(path: string, f: ClientFilters, changes: Partial<ClientFilter
   if (merged.staff) p.set("staff", merged.staff);
   if (merged.tag) p.set("tag", merged.tag);
   if (merged.status !== "active") p.set("status", merged.status);
+  if (merged.sort !== "name") p.set("sort", merged.sort);
   if (merged.page > 1) p.set("page", String(merged.page));
   const qs = p.toString();
   return qs ? `${path}?${qs}` : path;
@@ -62,8 +64,9 @@ export default async function ClientsPage({
       ? first.res
       : await findClients(f, { partner: canArchive });
   const tagHref = (t: string) => filterUrl("/clients", f, { tag: t, page: 1 });
+  const sortHref = (s: ClientSort) => filterUrl("/clients", f, { sort: s, page: 1 });
   // A tag in the address that no client has any more still shows in the box.
-  const tagChoices = f.tag && !tags.some((t) => t.tag === f.tag) ? [...tags, { tag: f.tag, clients: 0 }] : tags;
+  const tagChoices = f.tag && f.tag !== NO_TAG && !tags.some((t) => t.tag === f.tag) ? [...tags, { tag: f.tag, clients: 0 }] : tags;
   const staffName = new Map(staff.map((s) => [s.id, s.name]));
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
   const firstShown = count === 0 ? 0 : (f.page - 1) * PAGE_SIZE + 1;
@@ -136,6 +139,7 @@ export default async function ClientsPage({
               <Label htmlFor="tag">Tag</Label>
               <Select id="tag" name="tag" defaultValue={f.tag}>
                 <option value="">Any tag</option>
+                <option value={NO_TAG}>No tag</option>
                 {tagChoices.map((t) => (
                   <option key={t.tag} value={t.tag}>
                     {t.tag} ({t.clients})
@@ -150,6 +154,16 @@ export default async function ClientsPage({
                 <option value="active">Active</option>
                 <option value="inactive">Inactive</option>
                 {canArchive && <option value="deleted">Archived</option>}
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="sort">Sort by</Label>
+              <Select id="sort" name="sort" defaultValue={f.sort}>
+                {Object.entries(CLIENT_SORT_LABELS).map(([v, label]) => (
+                  <option key={v} value={v}>
+                    {label}
+                  </option>
+                ))}
               </Select>
             </div>
             <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-7">
@@ -214,8 +228,8 @@ export default async function ClientsPage({
                     <input type="checkbox" data-all aria-label="Tick all clients on this page" className="size-4 align-middle" />
                   </th>
                 )}
-                <th className="px-4 py-2 font-medium">Code</th>
-                <th className="px-4 py-2 font-medium">Name</th>
+                <SortHeader column="code" label="Code" sort={f.sort} href={sortHref} className="px-4 py-2 font-medium" />
+                <SortHeader column="name" label="Name" sort={f.sort} href={sortHref} className="px-4 py-2 font-medium" />
                 <th className="px-4 py-2 font-medium">Type</th>
                 <th className="px-4 py-2 font-medium">PAN</th>
                 <th className="px-4 py-2 font-medium">GSTIN</th>

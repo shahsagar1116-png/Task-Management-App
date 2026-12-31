@@ -1,6 +1,6 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import { CLIENT_COLUMNS, CLIENT_TYPES, TAG_MAX_LENGTH, cleanTag, DEFAULT_CODE_FORMAT, type Client, type ClientType, type CodeFormat } from "@/lib/clients";
+import { CLIENT_COLUMNS, CLIENT_TYPES, NO_TAG, TAG_MAX_LENGTH, cleanTag, parseClientSort, DEFAULT_CODE_FORMAT, type Client, type ClientSort, type ClientType, type CodeFormat } from "@/lib/clients";
 import type { Session } from "@/lib/session";
 import type { Role } from "@/lib/roles";
 import { can } from "@/lib/session";
@@ -9,8 +9,9 @@ export type ClientFilters = {
   q: string;
   type: ClientType | "";
   staff: string; // user id, "none" for unassigned, or ""
-  tag: string; // a tag, or ""
+  tag: string; // a tag, NO_TAG for clients without one, or ""
   status: "active" | "inactive" | "all" | "deleted";
+  sort: ClientSort;
   page: number;
 };
 
@@ -26,12 +27,13 @@ export function parseFilters(params: Params, session: Session): ClientFilters {
     q: one(params.q).trim().slice(0, 100),
     type: (CLIENT_TYPES as readonly string[]).includes(type) ? (type as ClientType) : "",
     staff: one(params.staff),
-    tag: cleanTag(one(params.tag)).slice(0, TAG_MAX_LENGTH),
+    tag: one(params.tag) === NO_TAG ? NO_TAG : cleanTag(one(params.tag)).slice(0, TAG_MAX_LENGTH),
     // Only someone who may archive clients sees archived ones (to restore them).
     status:
       status === "inactive" || status === "all" || (status === "deleted" && can(session, "clients_archive"))
         ? status
         : "active",
+    sort: parseClientSort(one(params.sort)),
     page: Math.max(1, Number.parseInt(one(params.page), 10) || 1),
   };
 }
@@ -49,13 +51,17 @@ export async function findClients(f: ClientFilters, opts: { all?: boolean; partn
     if (f.type) query = query.eq("type", f.type);
     if (f.staff === "none") query = query.is("default_staff_id", null);
     else if (/^[0-9a-f-]{36}$/i.test(f.staff)) query = query.eq("default_staff_id", f.staff);
-    if (f.tag) query = query.filter("tags", "cs", tagLiteral(f.tag));
+    if (f.tag === NO_TAG) query = query.eq("tags", "{}");
+    else if (f.tag) query = query.filter("tags", "cs", tagLiteral(f.tag));
     if (f.q) {
       // search_text holds name, code, PAN, GSTINs (and the old group text) in lower case.
       const words = f.q.toLowerCase().replace(/[%_*\\]/g, " ").split(/\s+/).filter(Boolean);
       for (const w of words) query = query.ilike("search_text", `%${w}%`);
     }
-    return query.order("name").order("id");
+    const ascending = !f.sort.startsWith("-");
+    if (f.sort === "code" || f.sort === "-code") query = query.order("client_code", { ascending, nullsFirst: false }).order("name");
+    else query = query.order("name", { ascending });
+    return query.order("id");
   };
 
   if (opts.all) {
