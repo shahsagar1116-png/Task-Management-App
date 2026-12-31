@@ -3,7 +3,7 @@ import Link from "next/link";
 import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/supabase/fetch-all";
-import { CLIENT_TYPES, CLIENT_TYPE_LABELS, TAG_MAX_LENGTH, cleanTag } from "@/lib/clients";
+import { CLIENT_TYPES, CLIENT_TYPE_LABELS } from "@/lib/clients";
 import { gstFitsClient, isCompositionReturn, type GstinInfo } from "@/lib/gst";
 import { FREQUENCY_LABELS, defaultStartPeriod, periodOptions } from "@/lib/compliance";
 import { openExtensions } from "@/lib/compliance-db";
@@ -12,7 +12,6 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { NotAllowed } from "../../not-allowed";
-import { tagLiteral } from "../../clients/query";
 import { pageLists } from "../../page-lists";
 import { BulkForm, type BulkClient } from "./bulk-form";
 import { TypeSelect } from "./type-select";
@@ -23,18 +22,17 @@ type Params = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default async function BulkMapPage({ searchParams }: { searchParams: Promise<Params> }) {
-  const listsP = pageLists({ types: true, staff: true, tags: true });
+  const listsP = pageLists({ types: true, staff: true });
   const [session, sp] = await Promise.all([requireSession(), searchParams]);
   if (!can(session, "compliance_mapping")) return <NotAllowed who="someone allowed to map compliances" />;
   const typeId = one(sp.type);
   const q = one(sp.q).trim().slice(0, 100);
   const ctype = one(sp.ctype);
   const staffF = one(sp.staff);
-  const tagF = cleanTag(one(sp.tag)).slice(0, TAG_MAX_LENGTH);
   const show = one(sp.show) || "all"; // all | unmapped | mapped
 
   const supabase = await createClient();
-  const [{ types, staff, tags }, extended] = await Promise.all([listsP, openExtensions(supabase)]);
+  const [{ types, staff }, extended] = await Promise.all([listsP, openExtensions(supabase)]);
   const mappable = types.filter((t) => t.frequency !== "one-time");
   const type = mappable.find((t) => t.id === typeId);
   const staffName = new Map(staff.map((s) => [s.id, s.name]));
@@ -52,7 +50,6 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
       if ((CLIENT_TYPES as readonly string[]).includes(ctype)) query = query.eq("type", ctype);
       if (staffF === "none") query = query.is("default_staff_id", null);
       else if (/^[0-9a-f-]{36}$/i.test(staffF)) query = query.eq("default_staff_id", staffF);
-      if (tagF) query = query.filter("tags", "cs", tagLiteral(tagF));
       for (const w of q.toLowerCase().replace(/[%_*\\]/g, " ").split(/\s+/).filter(Boolean)) {
         query = query.ilike("search_text", `%${w}%`);
       }
@@ -159,17 +156,6 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
                 {staff.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="tag">Client tag</Label>
-              <Select id="tag" name="tag" defaultValue={tagF}>
-                <option value="">Any tag</option>
-                {tags.map((t) => (
-                  <option key={t.tag} value={t.tag}>
-                    {t.tag} ({t.clients})
                   </option>
                 ))}
               </Select>

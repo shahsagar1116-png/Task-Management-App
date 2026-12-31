@@ -2,7 +2,7 @@
 // Run with: npm run test:unit
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkClient, cleanTag, gstinCheckChar, isValidGstin, matchHeader, matchTagSpelling, nextClientCode, normalizeMobile, normalizePhone, parseTags } from "../src/lib/clients.ts";
+import { NO_TAG, nextSort, parseClientSort, sortClients, checkClient, cleanTag, gstinCheckChar, isValidGstin, matchHeader, matchTagSpelling, nextClientCode, normalizeMobile, normalizePhone, parseTags } from "../src/lib/clients.ts";
 
 const staff = [
   { id: "u1", name: "Vidhi", email: "vidhi@firm.in", role: "staff" },
@@ -139,4 +139,24 @@ test("tags: several per client, tidied, no repeats", () => {
 test("an LLP's PAN has F as 4th letter, so no warning", () => {
   assert.deepEqual(checkClient({ name: "Mehta LLP", type: "LLP", pan: "AAEFM1234K" }, staff).warnings, []);
   assert.equal(checkClient({ name: "Mehta", type: "Company", pan: "AAEFM1234K" }, staff).warnings.length, 1);
+});
+
+test("sorting clients by code and name", () => {
+  const list = [
+    { id: "1", name: "beta", code: "SBS010" },
+    { id: "2", name: "Alpha", code: null },
+    { id: "3", name: "Gamma", code: "SBS1000" },
+    { id: "4", name: "Delta", code: "SBS009" },
+  ];
+  const ids = (s) => sortClients(list, s).map((c) => c.id).join("");
+  assert.equal(ids("name"), "2143");
+  assert.equal(ids("-name"), "3412");
+  assert.equal(ids("code"), "4132"); // no code comes last
+  assert.equal(ids("-code"), "3142");
+  assert.equal(list[0].id, "1"); // the list itself is not changed
+  assert.equal(nextSort("name", "name"), "-name");
+  assert.equal(nextSort("-name", "name"), "name");
+  assert.equal(nextSort("name", "code"), "code");
+  assert.equal(parseClientSort("toString"), "name");
+  assert.notEqual(cleanTag(NO_TAG), NO_TAG); // can never be a real tag
 });

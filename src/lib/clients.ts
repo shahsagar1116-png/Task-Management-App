@@ -481,6 +481,41 @@ export function matchTagSpelling(tags: string[], existing: string[]): string[] {
   return tags.map((t) => known.get(t.toLowerCase()) ?? t);
 }
 
+/** Tag filter value for "clients without any tag". The comma keeps it apart from real tags, which never hold one. */
+export const NO_TAG = ",none";
+
+// ---------- Sorting ----------------------------------------------------------
+
+export const CLIENT_SORT_LABELS = {
+  name: "Name (A to Z)",
+  "-name": "Name (Z to A)",
+  code: "Code (low to high)",
+  "-code": "Code (high to low)",
+} as const;
+export type ClientSort = keyof typeof CLIENT_SORT_LABELS;
+
+export function parseClientSort(text: string): ClientSort {
+  return Object.hasOwn(CLIENT_SORT_LABELS, text) ? (text as ClientSort) : "name";
+}
+
+/** The order after clicking a heading: that column, or the reverse if it is already sorted by it. */
+export function nextSort(current: ClientSort, column: "name" | "code"): ClientSort {
+  return current === column ? `-${column}` : column;
+}
+
+const byText = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+
+/** A sorted copy. Clients without a code come last either way. */
+export function sortClients<T extends { id: string; name: string; code: string | null }>(list: T[], sort: ClientSort): T[] {
+  const dir = sort.startsWith("-") ? -1 : 1;
+  const byName = (a: T, b: T) => byText.compare(a.name, b.name) || (a.id < b.id ? -1 : 1);
+  return [...list].sort((a, b) => {
+    if (sort === "name" || sort === "-name") return dir * byName(a, b);
+    if (!a.code || !b.code) return a.code ? -1 : b.code ? 1 : byName(a, b);
+    return dir * byText.compare(a.code, b.code) || byName(a, b);
+  });
+}
+
 export type CodeFormat = { prefix: string; digits: number };
 export const DEFAULT_CODE_FORMAT: CodeFormat = { prefix: "C", digits: 4 };
 
