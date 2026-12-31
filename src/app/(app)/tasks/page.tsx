@@ -81,6 +81,7 @@ export default async function TasksPage({
     priority: t.priority,
     due: t.due_date,
     assignee: t.assigned_to ? (userName.get(t.assigned_to) ?? "") : "Not assigned",
+    reviewer: t.reviewer_id ? (userName.get(t.reviewer_id) ?? "") : "",
     ack: t.status === "filed" ? (t.acknowledgement_no ?? "") : "",
     deleted: t.is_deleted,
     stage: stageAge(t.status, t.status_changed_at, today),
@@ -358,6 +359,7 @@ export default async function TasksPage({
           today={today}
           canAssign={can(session, "tasks_assign")}
           canClose={can(session, "tasks_close")}
+          canMap={can(session, "compliance_mapping")}
           users={users.filter((u) => u.active).map((u) => ({ id: u.id, name: u.name }))}
           reviewers={users.filter(canReview).map((u) => ({ id: u.id, name: u.name }))}
           emptyText={hasFilters(f) ? "No tasks match these filters." : "No open tasks. Click “New task” to add one."}

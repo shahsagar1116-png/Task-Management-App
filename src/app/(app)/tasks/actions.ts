@@ -403,11 +403,13 @@ export async function bulkUpdate(prev: BulkState, fd: FormData): Promise<BulkSta
   const supabase = await createClient();
   const { data: rows } = await supabase
     .from("tasks")
-    .select("id, title, status")
+    .select("id, title, status, client_id, compliance_type_id")
     .in("id", ids)
-    .returns<{ id: string; title: string; status: TaskStatus }[]>();
+    .returns<{ id: string; title: string; status: TaskStatus; client_id: string | null; compliance_type_id: string | null }[]>();
   const failures: string[] = [];
   let done = 0;
+  const future = new Map<string, string[]>(); // compliance -> clients whose next tasks get this reviewer too
+  const wantFuture = op === "reviewer" && fd.get("future") === "on" && can(session, "compliance_mapping");
   for (const t of rows ?? []) {
     if (target && t.status === target) continue;
     if (target && !canMove(t.status, target, canClose(session))) {
@@ -417,12 +419,33 @@ export async function bulkUpdate(prev: BulkState, fd: FormData): Promise<BulkSta
     const { data, error } = await supabase.from("tasks").update(changes).eq("id", t.id).select("id");
     if (error) failures.push(`${t.title}: ${taskDbError(error.message)}`);
     else if (!data?.length) failures.push(`${t.title}: you are not allowed to change this task.`);
-    else done++;
+    else {
+      done++;
+      if (wantFuture && t.client_id && t.compliance_type_id)
+        future.set(t.compliance_type_id, [...(future.get(t.compliance_type_id) ?? []), t.client_id]);
+    }
   }
+  let later = 0;
+  for (const [type, clients] of future) {
+    const { data, error } = await supabase.rpc("set_reviewers", {
+      p_clients: clients,
+      p_types: [type],
+      p_reviewer: changes.reviewer_id,
+      p_tasks: false,
+    });
+    if (error) {
+      failures.push(`Future tasks: ${taskDbError(error.message)}`);
+      break;
+    }
+    later += (data as { changed: number }).changed;
+  }
+  if (later) revalidatePath("/clients", "layout");
 
   revalidatePath("/tasks");
   return {
-    ok: `${done} task${done === 1 ? "" : "s"} updated.`,
+    ok:
+      `${done} task${done === 1 ? "" : "s"} updated.` +
+      (wantFuture ? ` Reviewer for future tasks changed on ${later} client compliance${later === 1 ? "" : "s"}.` : ""),
     failures: failures.length ? failures : undefined,
     n,
   };
