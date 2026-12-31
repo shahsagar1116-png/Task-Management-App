@@ -44,7 +44,7 @@ export default async function DueDatesPage({ searchParams }: { searchParams: Pro
   const fy = fyParam === "all" ? null : years.includes(Number(fyParam)) ? Number(fyParam) : thisFy;
   const typeF = one(sp.type);
   const category = one(sp.category);
-  const show = one(sp.show) || "all"; // all | upcoming | extended
+  const show = one(sp.show) || "upcoming"; // upcoming | all | extended
 
   const supabase = await createClient();
   // The total doesn't depend on the filters, so fetch it alongside.
@@ -145,8 +145,8 @@ export default async function DueDatesPage({ searchParams }: { searchParams: Pro
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="show">Show</Label>
               <Select id="show" name="show" defaultValue={show}>
-                <option value="all">All dates</option>
                 <option value="upcoming">Today and later</option>
+                <option value="all">All dates, past ones too</option>
                 <option value="extended">Extended only</option>
               </Select>
             </div>
@@ -159,7 +159,8 @@ export default async function DueDatesPage({ searchParams }: { searchParams: Pro
           </Form>
           <p className="mt-3 text-xs text-muted-foreground">
             “Year” is the financial year the period belongs to. The year is chosen by the period, so the
-            income tax return for AY 2027-28 is under FY 2026-27.
+            income tax return for AY 2027-28 is under FY 2026-27. Dates already over are hidden; pick “All dates” to
+            see them.
           </p>
         </CardContent>
       </Card>

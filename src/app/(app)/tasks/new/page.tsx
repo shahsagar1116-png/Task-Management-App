@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { requireSession, can } from "@/lib/session";
 import { defaultStartPeriod, periodOptions } from "@/lib/compliance";
+import { openExtensions } from "@/lib/compliance-db";
+import { createClient } from "@/lib/supabase/server";
 import { clientOptions } from "../query";
 import { pageLists } from "../../page-lists";
 import { gstinName } from "@/lib/gst";
@@ -9,11 +11,12 @@ import { TaskForm } from "./task-form";
 export const metadata = { title: "New task" };
 
 export default async function NewTaskPage({ searchParams }: { searchParams: Promise<{ client?: string }> }) {
-  const [session, { client }, clients, { users, types }] = await Promise.all([
+  const [session, { client }, clients, { users, types }, extended] = await Promise.all([
     requireSession(),
     searchParams,
     clientOptions({ gstins: true }),
     pageLists({ users: true, types: true }),
+    createClient().then(openExtensions),
   ]);
   const active = users.filter((u) => u.active);
 
@@ -43,7 +46,7 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
           gst: t.category === "GST",
           frequency: t.frequency,
           periods: t.frequency === "one-time" ? [] : periodOptions(t),
-          defaultPeriod: t.frequency === "one-time" ? "" : defaultStartPeriod(t),
+          defaultPeriod: t.frequency === "one-time" ? "" : defaultStartPeriod(t, undefined, extended.get(t.id)),
         }))}
         assignees={active.map((u) => ({ id: u.id, name: u.name }))}
         reviewers={active.filter((u) => u.role !== "staff").map((u) => ({ id: u.id, name: u.name }))}
