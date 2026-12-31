@@ -50,6 +50,9 @@ r = await as(O, `select count(*)::int n from users`); check("other firm isolated
 r = await as(S, `insert into users (id, firm_id, name, email, role) values ('${O}','${firmA}','x','x','partner')`); check("staff cannot add user", !!r.error, r);
 r = await as(S, `update users set role='partner' where id='${S}' returning id`); check("staff cannot change own role", r.rows?.length === 0, r);
 r = await as(M, `update users set role='partner' where id='${S}' returning id`); check("manager cannot change roles", r.rows?.length === 0, r);
+r = await as(P, `update users set name='New name', mobile='9876543210' where id='${S2}' returning name, mobile`); check("partner can edit name and mobile", r.rows?.[0]?.mobile === "9876543210" && r.rows[0].name === "New name", r);
+r = await as(M, `update users set name='x' where id='${S2}' returning id`); check("manager cannot edit a user", r.rows?.length === 0, r);
+r = await as(P, `update users set name='x' where id='${O}' returning id`); check("partner cannot edit another firm's user", r.rows?.length === 0, r);
 r = await as(P, `update users set role='manager' where id='${S2}' returning id`); check("partner can change role", r.rows?.length === 1, r);
 await as(P, `update users set role='staff' where id='${S2}'`);
 r = await as(S, `insert into clients (name) values ('C1') returning id`); check("staff cannot add client", !!r.error, r);
