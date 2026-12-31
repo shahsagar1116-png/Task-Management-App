@@ -7,6 +7,7 @@ import { CLIENT_TYPES, CLIENT_TYPE_LABELS } from "@/lib/clients";
 import { gstFitsClient, isCompositionReturn, type GstinInfo } from "@/lib/gst";
 import { FREQUENCY_LABELS, defaultStartPeriod, periodOptions } from "@/lib/compliance";
 import { openExtensions } from "@/lib/compliance-db";
+import { canReview } from "@/lib/reviewers";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
@@ -22,7 +23,7 @@ type Params = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default async function BulkMapPage({ searchParams }: { searchParams: Promise<Params> }) {
-  const listsP = pageLists({ types: true, staff: true });
+  const listsP = pageLists({ types: true, users: true });
   const [session, sp] = await Promise.all([requireSession(), searchParams]);
   if (!can(session, "compliance_mapping")) return <NotAllowed who="someone allowed to map compliances" />;
   const typeId = one(sp.type);
@@ -32,7 +33,7 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
   const show = one(sp.show) || "all"; // all | unmapped | mapped
 
   const supabase = await createClient();
-  const [{ types, staff }, extended] = await Promise.all([listsP, openExtensions(supabase)]);
+  const [{ types, users: staff }, extended] = await Promise.all([listsP, openExtensions(supabase)]);
   const mappable = types.filter((t) => t.frequency !== "one-time");
   const type = mappable.find((t) => t.id === typeId);
   const staffName = new Map(staff.map((s) => [s.id, s.name]));
@@ -57,10 +58,10 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
     };
     const [{ data }, { data: maps }] = await Promise.all([
       fetchAll<{ id: string; name: string; client_code: string | null; default_staff_id: string | null; tags: string[]; gstins: string[]; gstin_info: GstinInfo | null }>(buildClients, 2001),
-      fetchAll<{ client_id: string; assigned_to: string | null; start_period: string | null; end_period: string | null; active: boolean }>(() =>
+      fetchAll<{ client_id: string; assigned_to: string | null; reviewer_id: string | null; start_period: string | null; end_period: string | null; active: boolean }>(() =>
         supabase
           .from("client_compliances")
-          .select("client_id, assigned_to, start_period, end_period, active")
+          .select("client_id, assigned_to, reviewer_id, start_period, end_period, active")
           .eq("compliance_type_id", type.id)
           .eq("is_deleted", false)
           .order("id"),
@@ -86,6 +87,7 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
           ? {
               active: m.active,
               staff: m.assigned_to ? (staffName.get(m.assigned_to) ?? "") : "",
+              reviewer: m.reviewer_id ? (staffName.get(m.reviewer_id) ?? "") : "",
               start: m.start_period ?? "",
               end: m.end_period ?? "",
             }
@@ -183,7 +185,11 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
           <CardHeader>
             <CardTitle>2. Tick the clients and apply {type.name}</CardTitle>
             <CardDescription>
-              Clients already mapped are updated with the staff and periods you choose here.
+              Clients already mapped are updated with the staff and periods you choose here. To change only the reviewer, use{" "}
+              <Link href={`/compliances/reviewers?type=${type.id}`} className="font-medium text-primary underline">
+                Change reviewers
+              </Link>
+              .
               {otherScheme > 0 &&
                 (isCompositionReturn(type.code)
                   ? ` ${otherScheme} client(s) are not listed because no GSTIN of theirs is set to Composition (set it with Edit on the client's page).`
@@ -197,6 +203,7 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
               typeName={type.name}
               clients={clients}
               staff={staff.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name }))}
+              reviewers={staff.filter(canReview).map((s) => ({ id: s.id, name: s.name }))}
               periods={periodOptions(type)}
               defaultStart={defaultStartPeriod(type, undefined, extended.get(type.id))}
             />

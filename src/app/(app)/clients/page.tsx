@@ -93,6 +93,11 @@ export default async function ClientsPage({
                 <Link href="/clients/import" className={buttonVariants({ variant: "outline" })}>
                   Import from Excel
                 </Link>
+                {can(session, "compliance_mapping") && (
+                  <Link href="/compliances/reviewers" className={buttonVariants({ variant: "outline" })}>
+                    Change reviewers
+                  </Link>
+                )}
               </>
             )}
             {canExport && (

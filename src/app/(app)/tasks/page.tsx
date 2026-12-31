@@ -9,6 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
+import { canReview } from "@/lib/reviewers";
 import {
   BOARD_LIMIT,
   PAGE_SIZE,
@@ -358,6 +359,7 @@ export default async function TasksPage({
           canAssign={can(session, "tasks_assign")}
           canClose={can(session, "tasks_close")}
           users={users.filter((u) => u.active).map((u) => ({ id: u.id, name: u.name }))}
+          reviewers={users.filter(canReview).map((u) => ({ id: u.id, name: u.name }))}
           emptyText={hasFilters(f) ? "No tasks match these filters." : "No open tasks. Click “New task” to add one."}
         />
       ) : (

@@ -15,6 +15,7 @@ import { firmStaff } from "../query";
 import { Tag, Tags, clientTagHref } from "@/components/ui/tag";
 import { DeleteClientButton } from "./delete-button";
 import { GST_SCHEME_LABELS, defaultMappingGstins, gstCompositionFits, gstState, isCompositionReturn, gstinName, type GstinInfo } from "@/lib/gst";
+import { canReview } from "@/lib/reviewers";
 import { MappingForm, type MappingRow } from "./mapping-form";
 import { defaultStartPeriod, periodOptions, todayIst } from "@/lib/compliance";
 import { listComplianceTypes, openExtensions } from "@/lib/compliance-db";
@@ -138,9 +139,12 @@ export default async function ClientPage({
                 gstinInfo={c.gstin_info ?? {}}
                 defaultStaff={c.default_staff_id}
                 staff={staff.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name }))}
+                reviewers={staff.filter(canReview).map((s) => ({ id: s.id, name: s.name }))}
+                clientReviewer={c.default_reviewer_id}
+                canChangeTasks={can(session, "tasks_assign")}
               />
             ) : (
-              <Compliances clientId={c.id} staffName={staffName} gstinInfo={c.gstin_info ?? {}} multi={c.gstins.length > 1} />
+              <Compliances clientId={c.id} clientReviewer={c.default_reviewer_id} staffName={staffName} gstinInfo={c.gstin_info ?? {}} multi={c.gstins.length > 1} />
             ))}
           {(tab === "open" || tab === "completed") && (
             <Tasks clientId={c.id} closed={tab === "completed"} staffName={staffName} isStaff={!can(session, "tasks_all")} />
@@ -201,12 +205,18 @@ async function EditCompliances({
   gstinInfo,
   defaultStaff,
   staff,
+  reviewers,
+  clientReviewer,
+  canChangeTasks,
 }: {
   clientId: string;
   gstins: string[];
   gstinInfo: GstinInfo;
   defaultStaff: string | null;
   staff: { id: string; name: string }[];
+  reviewers: { id: string; name: string }[];
+  clientReviewer: string | null;
+  canChangeTasks: boolean;
 }) {
   const supabase = await createClient();
   const [{ types }, extended, { data: maps }] = await Promise.all([
@@ -214,13 +224,14 @@ async function EditCompliances({
     openExtensions(supabase),
     supabase
       .from("client_compliances")
-      .select("compliance_type_id, assigned_to, start_period, end_period, active, gstins")
+      .select("compliance_type_id, assigned_to, reviewer_id, start_period, end_period, active, gstins")
       .eq("client_id", clientId)
       .eq("is_deleted", false)
       .returns<
         {
           compliance_type_id: string;
           assigned_to: string | null;
+          reviewer_id: string | null;
           start_period: string | null;
           end_period: string | null;
           active: boolean;
@@ -252,6 +263,7 @@ async function EditCompliances({
         frequency: t.frequency,
         on: !!m?.active,
         staff: m ? (m.assigned_to ?? "") : (defaultStaff ?? ""),
+        reviewer: m?.reviewer_id && reviewers.some((u) => u.id === m.reviewer_id) ? m.reviewer_id : "",
         start,
         end: m?.end_period ?? "",
         // GST compliances: which GSTINs (only asked when the client has more than one).
@@ -275,6 +287,9 @@ async function EditCompliances({
       clientId={clientId}
       rows={rows}
       staff={staff}
+      reviewers={reviewers}
+      clientReviewer={reviewers.find((u) => u.id === clientReviewer) ?? null}
+      canChangeTasks={canChangeTasks}
       gstins={gstins.map((g) => ({ gstin: g, name: gstinName(g, gstinInfo) }))}
     />
   );
@@ -282,11 +297,13 @@ async function EditCompliances({
 
 async function Compliances({
   clientId,
+  clientReviewer,
   staffName,
   gstinInfo,
   multi,
 }: {
   clientId: string;
+  clientReviewer: string | null;
   staffName: Map<string, string>;
   gstinInfo: GstinInfo;
   multi: boolean;
@@ -294,7 +311,7 @@ async function Compliances({
   const supabase = await createClient();
   const { data } = await supabase
     .from("client_compliances")
-    .select("id, assigned_to, start_period, end_period, active, gstins, compliance_types(code, name, frequency)")
+    .select("id, assigned_to, reviewer_id, start_period, end_period, active, gstins, compliance_types(code, name, frequency)")
     .eq("client_id", clientId)
     .eq("is_deleted", false)
     .eq("active", true)
@@ -302,6 +319,7 @@ async function Compliances({
       {
         id: string;
         assigned_to: string | null;
+        reviewer_id: string | null;
         start_period: string | null;
         end_period: string | null;
         active: boolean;
@@ -317,6 +335,7 @@ async function Compliances({
           <th className="py-2 pr-4 font-medium">Compliance</th>
           <th className="py-2 pr-4 font-medium">Frequency</th>
           <th className="py-2 pr-4 font-medium">Assigned to</th>
+          <th className="py-2 pr-4 font-medium">Reviewer</th>
           <th className="py-2 pr-4 font-medium">From</th>
           <th className="py-2 pr-4 font-medium">To</th>
           <th className="py-2 font-medium">Active</th>
@@ -333,6 +352,7 @@ async function Compliances({
             </td>
             <td className="py-2 pr-4 capitalize">{m.compliance_types?.frequency}</td>
             <td className="py-2 pr-4">{m.assigned_to ? staffName.get(m.assigned_to) : ""}</td>
+            <td className="py-2 pr-4">{staffName.get(m.reviewer_id ?? clientReviewer ?? "")}</td>
             <td className="py-2 pr-4">{m.start_period}</td>
             <td className="py-2 pr-4">{m.end_period}</td>
             <td className="py-2">{m.active ? "Yes" : "No"}</td>

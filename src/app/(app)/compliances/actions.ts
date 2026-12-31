@@ -17,6 +17,8 @@ import {
 } from "@/lib/compliance";
 import { fillCalendar } from "@/lib/compliance-db";
 import { gstFitsClient, type GstinInfo } from "@/lib/gst";
+import { canReview } from "@/lib/reviewers";
+import type { Role } from "@/lib/roles";
 
 async function editorSession(perm: Permission) {
   const session = await getSession();
@@ -128,9 +130,9 @@ export async function saveComplianceType(_prev: TypeFormState, formData: FormDat
 
 // ---------- Mapping on the client page (M1, M3) ------------------------------
 
-export type MappingFormState = { errors?: string[]; saved?: number };
+export type MappingFormState = { errors?: string[]; saved?: number; tasks?: number };
 
-/** Saves which compliances apply to one client, who does each, and from / to which period. */
+/** Saves which compliances apply to one client, who does and reviews each, and from / to which period. */
 export async function saveClientMappings(_prev: MappingFormState, formData: FormData): Promise<MappingFormState> {
   const session = await editorSession("compliance_mapping");
   if (!session) return { errors: ["Your role is not allowed to change compliance mapping."] };
@@ -142,7 +144,7 @@ export async function saveClientMappings(_prev: MappingFormState, formData: Form
     supabase.from("compliance_types").select(COMPLIANCE_TYPE_COLUMNS).eq("is_deleted", false).returns<ComplianceType[]>(),
     supabase
       .from("client_compliances")
-      .select("id, compliance_type_id, assigned_to, start_period, end_period, active, gstins")
+      .select("id, compliance_type_id, assigned_to, reviewer_id, start_period, end_period, active, gstins")
       .eq("client_id", clientId)
       .eq("is_deleted", false)
       .returns<
@@ -150,21 +152,24 @@ export async function saveClientMappings(_prev: MappingFormState, formData: Form
           id: string;
           compliance_type_id: string;
           assigned_to: string | null;
+          reviewer_id: string | null;
           start_period: string | null;
           end_period: string | null;
           active: boolean;
           gstins: string[];
         }[]
       >(),
-    supabase.from("users").select("id").eq("is_deleted", false).returns<{ id: string }[]>(),
+    supabase.from("users").select("id, role, active").eq("is_deleted", false).returns<{ id: string; role: Role; active: boolean }[]>(),
     supabase.from("clients").select("gstins").eq("id", clientId).maybeSingle<{ gstins: string[] }>(),
   ]);
   const clientGstins = client?.gstins ?? [];
   const userIds = new Set((users ?? []).map((u) => u.id));
+  const reviewerIds = new Set((users ?? []).filter(canReview).map((u) => u.id));
   const byType = new Map((existing ?? []).map((m) => [m.compliance_type_id, m]));
 
   const errors: string[] = [];
   const writes: { id?: string; row: Record<string, unknown> }[] = [];
+  const newReviewer = new Map<string | null, string[]>(); // reviewer -> compliances that change to them
   for (const t of types ?? []) {
     if (t.frequency === "one-time") continue;
     const on = formData.get(`on_${t.id}`) === "on";
@@ -174,6 +179,7 @@ export async function saveClientMappings(_prev: MappingFormState, formData: Form
       continue;
     }
     const staff = String(formData.get(`staff_${t.id}`) ?? "");
+    const reviewer = String(formData.get(`reviewer_${t.id}`) ?? "");
     const start = String(formData.get(`start_${t.id}`) ?? "").trim();
     const end = String(formData.get(`end_${t.id}`) ?? "").trim();
     const err = checkMappingPeriods(t, start, end);
@@ -195,6 +201,7 @@ export async function saveClientMappings(_prev: MappingFormState, formData: Form
     }
     const row = {
       assigned_to: staff && userIds.has(staff) ? staff : null,
+      reviewer_id: reviewerIds.has(reviewer) ? reviewer : null, // blank = the client's reviewer
       start_period: start,
       end_period: end || null,
       active: true,
@@ -204,11 +211,14 @@ export async function saveClientMappings(_prev: MappingFormState, formData: Form
       cur &&
       cur.active &&
       cur.assigned_to === row.assigned_to &&
+      cur.reviewer_id === row.reviewer_id &&
       cur.start_period === row.start_period &&
       cur.end_period === row.end_period &&
       (!gstins || gstins.join() === cur.gstins.join())
     )
       continue;
+    if ((cur?.reviewer_id ?? null) !== row.reviewer_id)
+      newReviewer.set(row.reviewer_id, [...(newReviewer.get(row.reviewer_id) ?? []), t.id]);
     writes.push(cur ? { id: cur.id, row } : { row: { ...row, client_id: clientId, compliance_type_id: t.id, firm_id: session.user.firm_id } });
   }
   if (errors.length) return { errors };
@@ -219,8 +229,23 @@ export async function saveClientMappings(_prev: MappingFormState, formData: Form
       : await supabase.from("client_compliances").insert(w.row);
     if (error) return { errors: [error.message] };
   }
+  // Tasks already created follow the new reviewer, if asked.
+  let tasks = 0;
+  if (formData.get("reviewer_tasks") === "on" && can(session, "tasks_assign")) {
+    for (const [reviewer, typeIds] of newReviewer) {
+      const { data, error } = await supabase.rpc("set_reviewers", {
+        p_clients: [clientId],
+        p_types: typeIds,
+        p_reviewer: reviewer,
+        p_tasks: true,
+      });
+      if (error) return { errors: [`The compliances were saved, but the open tasks were not changed: ${error.message}`] };
+      tasks += (data as { tasks: number }).tasks;
+    }
+    if (tasks) revalidatePath("/tasks");
+  }
   revalidatePath(`/clients/${clientId}`);
-  return { saved: writes.length };
+  return { saved: writes.length, tasks };
 }
 
 // ---------- Bulk mapping (M2) -------------------------------------------------
@@ -233,6 +258,7 @@ export async function bulkMap(_prev: BulkFormState, formData: FormData): Promise
   if (!session) return { errors: ["Your role is not allowed to change compliance mapping."] };
   const typeId = String(formData.get("type") ?? "");
   const assign = String(formData.get("assign") ?? "default"); // "default" or a user id
+  const reviewerChoice = String(formData.get("reviewer") ?? "keep"); // "keep", "client" or a user id
   const start = String(formData.get("start") ?? "").trim();
   const end = String(formData.get("end") ?? "").trim();
   const clientIds = [...new Set(formData.getAll("client").map(String).filter((c) => UUID.test(c)))];
@@ -254,6 +280,19 @@ export async function bulkMap(_prev: BulkFormState, formData: FormData): Promise
     const { data: u } = await supabase.from("users").select("id").eq("id", assign).eq("is_deleted", false).maybeSingle();
     if (!u) return { errors: ["Choose who will do this work."] };
     fixedStaff = u.id;
+  }
+
+  let reviewer: { reviewer_id?: string | null } = {}; // "keep": left as it is
+  if (reviewerChoice === "client") reviewer = { reviewer_id: null };
+  else if (reviewerChoice !== "keep") {
+    const { data: u } = await supabase
+      .from("users")
+      .select("id, role, active")
+      .eq("id", reviewerChoice)
+      .eq("is_deleted", false)
+      .maybeSingle<{ id: string; role: Role; active: boolean }>();
+    if (!u || !canReview(u)) return { errors: ["Choose a partner or manager as the reviewer."] };
+    reviewer = { reviewer_id: u.id };
   }
 
   // Read in chunks to keep each request's address short.
@@ -281,6 +320,7 @@ export async function bulkMap(_prev: BulkFormState, formData: FormData): Promise
     if (t.category === "GST" && !cur?.active && !gstFitsClient(t.code, c.gstins, c.gstin_info)) continue;
     const row = {
       assigned_to: fixedStaff ?? c.default_staff_id,
+      ...reviewer,
       start_period: start,
       end_period: end || null,
       active: true,
@@ -300,4 +340,41 @@ export async function bulkMap(_prev: BulkFormState, formData: FormData): Promise
 
   revalidatePath("/clients");
   redirect(`/compliances/bulk?type=${t.id}&done=${inserts.length}&updated=${updated}`);
+}
+
+// ---------- Change reviewers in bulk --------------------------------------------
+
+export type ReviewerBulkState = { error?: string; done?: string; n?: number };
+
+/** Sets the reviewer of many clients: of chosen compliances, or the clients' own reviewer. */
+export async function bulkReviewers(prev: ReviewerBulkState, formData: FormData): Promise<ReviewerBulkState> {
+  const n = (prev.n ?? 0) + 1;
+  const own = formData.get("scope") === "client";
+  const session = await editorSession(own ? "clients_edit" : "compliance_mapping");
+  if (!session) return { error: "Your role is not allowed to change these reviewers.", n };
+  const uuids = (k: string) => [...new Set(formData.getAll(k).map(String).filter((x) => UUID.test(x)))];
+  const clients = uuids("client");
+  const types = uuids("type");
+  const reviewer = String(formData.get("reviewer") ?? "");
+  if (!own && !types.length) return { error: "Tick at least one compliance.", n };
+  if (!reviewer) return { error: "Choose the new reviewer.", n };
+  if (reviewer !== "none" && !UUID.test(reviewer)) return { error: "Choose the new reviewer from the list.", n };
+  if (!clients.length) return { error: "Tick at least one client.", n };
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("set_reviewers", {
+    p_clients: clients,
+    p_types: own ? null : types,
+    p_reviewer: reviewer === "none" ? null : reviewer,
+    p_tasks: formData.get("tasks") === "on" && can(session, "tasks_assign"),
+  });
+  if (error) return { error: error.message, n };
+  const { changed, tasks } = data as { changed: number; tasks: number };
+  for (const p of ["/compliances", "/clients", "/tasks"]) revalidatePath(p, "layout");
+  const many = (k: number, word: string) => `${k} ${word}${k === 1 ? "" : "s"}`;
+  if (!changed && !tasks) return { done: "Nothing to change: the ticked clients already have this reviewer.", n };
+  return {
+    done: `Reviewer changed for ${many(changed, own ? "client" : "client compliance")} and ${many(tasks, "open task")}.`,
+    n,
+  };
 }

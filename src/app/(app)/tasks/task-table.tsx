@@ -32,6 +32,7 @@ export function TaskTable({
   canAssign,
   canClose,
   users,
+  reviewers,
   emptyText,
 }: {
   rows: TableRow[];
@@ -39,6 +40,7 @@ export function TaskTable({
   canAssign: boolean;
   canClose: boolean;
   users: { id: string; name: string }[];
+  reviewers: { id: string; name: string }[];
   emptyText: string;
 }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -88,6 +90,7 @@ export function TaskTable({
           <span className="font-medium">{picked.size} ticked:</span>
           <Select name="op" value={op} onChange={(e) => setOp(e.target.value)} className="w-auto">
             {canAssign && <option value="reassign">Reassign to</option>}
+            {canAssign && <option value="reviewer">Change reviewer to</option>}
             <option value="status">Change status to</option>
             {canAssign && <option value="due">Change due date to</option>}
           </Select>
@@ -97,6 +100,18 @@ export function TaskTable({
                 Choose a person
               </option>
               {users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </Select>
+          )}
+          {op === "reviewer" && (
+            <Select key="reviewer" name="reviewer_id" required className="w-auto" defaultValue="">
+              <option value="" disabled>
+                Choose a reviewer
+              </option>
+              {reviewers.map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.name}
                 </option>

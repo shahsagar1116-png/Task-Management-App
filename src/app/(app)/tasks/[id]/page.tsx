@@ -51,6 +51,7 @@ type Task = {
   assigned_to: string | null;
   reviewer_id: string | null;
   client_id: string | null;
+  compliance_type_id: string | null;
   gstin: string | null;
   source: "recurring" | "manual";
   next_follow_up_on: string | null;
@@ -68,6 +69,7 @@ type Task = {
     gstins: string[];
     gstin_info: GstinInfo;
     default_reviewer_id: string | null;
+    client_compliances: { compliance_type_id: string; reviewer_id: string | null; active: boolean; is_deleted: boolean }[];
   } | null;
   compliance_types: { name: string; requires_ack: boolean } | null;
 };
@@ -121,7 +123,7 @@ export default async function TaskPage({
   const taskP = supabase
     .from("tasks")
     .select(
-      "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, remarks, assigned_to, reviewer_id, client_id, gstin, source, next_follow_up_on, status_reason, status_changed_at, is_deleted, created_at, clients(name, client_code, contact_person, email, mobile, whatsapp_number, gstins, gstin_info, default_reviewer_id), compliance_types(name, requires_ack)",
+      "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, remarks, assigned_to, reviewer_id, client_id, compliance_type_id, gstin, source, next_follow_up_on, status_reason, status_changed_at, is_deleted, created_at, clients(name, client_code, contact_person, email, mobile, whatsapp_number, gstins, gstin_info, default_reviewer_id, client_compliances(compliance_type_id, reviewer_id, active, is_deleted)), compliance_types(name, requires_ack)",
     )
     .eq("id", id)
     .maybeSingle<Task>();
@@ -196,9 +198,13 @@ export default async function TaskPage({
     canEdit &&
     (isMine || can(session, "tasks_all") || (t.reviewer_id === session.user.id && REVIEWER_STATUSES.includes(t.status)));
   const reviewers = active.filter((u) => u.role !== "staff");
-  // The task's reviewer, else the client's, else the first partner.
+  // The task's reviewer, else the compliance's for this client, else the
+  // client's, else the first partner (task_reviewer in the database).
+  const complianceReviewer = t.clients?.client_compliances.find(
+    (m) => m.compliance_type_id === t.compliance_type_id && m.active && !m.is_deleted,
+  )?.reviewer_id;
   const defaultReviewer =
-    [t.reviewer_id, t.clients?.default_reviewer_id].find((r) => r && reviewers.some((u) => u.id === r)) ??
+    [t.reviewer_id, complianceReviewer, t.clients?.default_reviewer_id].find((r) => r && reviewers.some((u) => u.id === r)) ??
     reviewers.find((u) => u.role === "partner")?.id ??
     reviewers[0]?.id ??
     "";

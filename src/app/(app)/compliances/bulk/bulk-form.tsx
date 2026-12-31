@@ -15,7 +15,7 @@ export type BulkClient = {
   code: string | null;
   tags: string[];
   defaultStaff: string;
-  mapping: { active: boolean; staff: string; start: string; end: string } | null;
+  mapping: { active: boolean; staff: string; reviewer: string; start: string; end: string } | null;
 };
 
 export function BulkForm({
@@ -23,6 +23,7 @@ export function BulkForm({
   typeName,
   clients,
   staff,
+  reviewers,
   periods,
   defaultStart,
 }: {
@@ -30,6 +31,7 @@ export function BulkForm({
   typeName: string;
   clients: BulkClient[];
   staff: { id: string; name: string }[];
+  reviewers: { id: string; name: string }[];
   periods: string[];
   defaultStart: string;
 }) {
@@ -76,12 +78,24 @@ export function BulkForm({
       <input type="hidden" name="type" value={typeId} />
       {state.errors && <Alert tone="error">{state.errors.join(" ")}</Alert>}
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="assign">Who does this work</Label>
           <Select id="assign" name="assign" defaultValue="default">
             <option value="default">Each client&apos;s assigned staff</option>
             {staff.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="reviewer">Who reviews it</Label>
+          <Select id="reviewer" name="reviewer" defaultValue="keep">
+            <option value="keep">Leave as it is</option>
+            <option value="client">Each client&apos;s reviewer</option>
+            {reviewers.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
@@ -179,7 +193,7 @@ export function BulkForm({
                 <td className="px-3 py-2 text-muted-foreground">
                   {c.mapping
                     ? c.mapping.active
-                      ? `Yes: ${c.mapping.staff || "nobody"}, from ${c.mapping.start}${c.mapping.end ? ` to ${c.mapping.end}` : ""}`
+                      ? `Yes: ${c.mapping.staff || "nobody"}${c.mapping.reviewer ? `, reviewer ${c.mapping.reviewer}` : ""}, from ${c.mapping.start}${c.mapping.end ? ` to ${c.mapping.end}` : ""}`
                       : "Switched off"
                     : "No"}
                 </td>

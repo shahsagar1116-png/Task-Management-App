@@ -45,6 +45,11 @@ export default async function CompliancesPage({
               Map to many clients
             </Link>
           )}
+          {can(session, "compliance_mapping") && (
+            <Link href="/compliances/reviewers" className={buttonVariants({ variant: "outline" })}>
+              Change reviewers
+            </Link>
+          )}
           {can(session, "compliance_setup") && (
             <>
               <Link href="/due-dates" className={buttonVariants({ variant: "outline" })}>

@@ -366,12 +366,16 @@ export async function bulkUpdate(prev: BulkState, fd: FormData): Promise<BulkSta
 
   const changes: Record<string, unknown> = {};
   let target: TaskStatus | null = null;
-  if (op === "reassign" || op === "due") {
-    if (!canAssign(session)) return { error: "Your role is not allowed to reassign tasks or change due dates.", n };
+  if (op === "reassign" || op === "reviewer" || op === "due") {
+    if (!canAssign(session)) return { error: "Your role is not allowed to reassign tasks or change reviewers and due dates.", n };
     if (op === "reassign") {
       const to = str(fd, "assigned_to");
       if (!UUID.test(to)) return { error: "Choose who to assign the tasks to.", n };
       changes.assigned_to = to;
+    } else if (op === "reviewer") {
+      const to = str(fd, "reviewer_id");
+      if (!UUID.test(to)) return { error: "Choose the new reviewer.", n };
+      changes.reviewer_id = to;
     } else {
       const due = str(fd, "due_date");
       if (!DATE.test(due)) return { error: "Choose the new due date.", n };
