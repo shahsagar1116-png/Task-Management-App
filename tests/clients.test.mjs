@@ -96,6 +96,9 @@ test("import: GSTIN short names and Monthly / QRMP, one per GSTIN in order", () 
   const bad = checkClient({ name: "X", gstins: g1, gstin_names: "A, B", gstin_schemes: "weekly" }, staff);
   assert.equal(bad.errors.length, 2);
   assert.equal(checkClient({ name: "X", gstins: g1 }, staff).record.gstin_info[g1], undefined);
+  for (const word of ["Composition", "composite", "Composition Scheme"]) {
+    assert.equal(checkClient({ name: "X", gstins: g1, gstin_schemes: word }, staff).record.gstin_info[g1].scheme, "composition");
+  }
   assert.equal(matchHeader("GSTIN short names"), "gstin_names");
   assert.equal(matchHeader("GST filing"), "gstin_schemes");
 });

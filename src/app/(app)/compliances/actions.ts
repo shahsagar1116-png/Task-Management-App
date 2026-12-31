@@ -16,6 +16,7 @@ import {
   type TypeInput,
 } from "@/lib/compliance";
 import { fillCalendar } from "@/lib/compliance-db";
+import { gstFitsClient, type GstinInfo } from "@/lib/gst";
 
 async function editorSession(perm: Permission) {
   const session = await getSession();
@@ -181,8 +182,9 @@ export async function saveClientMappings(_prev: MappingFormState, formData: Form
       continue;
     }
     // GSTINs: asked only for GST returns of a client with more than one;
-    // left out, the database fills in every GSTIN that fits.
+    // with one, it is that GSTIN.
     let gstins: string[] | undefined;
+    if (t.category === "GST" && clientGstins.length === 1) gstins = clientGstins;
     if (t.category === "GST" && clientGstins.length > 1) {
       const picked = formData.getAll(`gstin_${t.id}`).map(String);
       gstins = clientGstins.filter((g) => picked.includes(g));
@@ -255,33 +257,36 @@ export async function bulkMap(_prev: BulkFormState, formData: FormData): Promise
   }
 
   // Read in chunks to keep each request's address short.
-  const clients: { id: string; default_staff_id: string | null }[] = [];
-  const existing: { id: string; client_id: string }[] = [];
+  type BulkRow = { id: string; default_staff_id: string | null; gstins: string[]; gstin_info: GstinInfo | null };
+  const clients: BulkRow[] = [];
+  const existing: { id: string; client_id: string; active: boolean }[] = [];
   for (let i = 0; i < clientIds.length; i += 200) {
     const part = clientIds.slice(i, i + 200);
     const [{ data: c }, { data: e }] = await Promise.all([
-      supabase.from("clients").select("id, default_staff_id").in("id", part).eq("is_deleted", false)
-        .returns<{ id: string; default_staff_id: string | null }[]>(),
-      supabase.from("client_compliances").select("id, client_id").eq("compliance_type_id", t.id).eq("is_deleted", false).in("client_id", part)
-        .returns<{ id: string; client_id: string }[]>(),
+      supabase.from("clients").select("id, default_staff_id, gstins, gstin_info").in("id", part).eq("is_deleted", false)
+        .returns<BulkRow[]>(),
+      supabase.from("client_compliances").select("id, client_id, active").eq("compliance_type_id", t.id).eq("is_deleted", false).in("client_id", part)
+        .returns<{ id: string; client_id: string; active: boolean }[]>(),
     ]);
     clients.push(...(c ?? []));
     existing.push(...(e ?? []));
   }
-  const existingByClient = new Map(existing.map((e) => [e.client_id, e.id]));
+  const existingByClient = new Map(existing.map((e) => [e.client_id, e]));
 
   const inserts = [];
   let updated = 0;
   for (const c of clients) {
+    const cur = existingByClient.get(c.id);
+    // The page does not list these; checked again in case a client changed meanwhile.
+    if (t.category === "GST" && !cur?.active && !gstFitsClient(t.code, c.gstins, c.gstin_info)) continue;
     const row = {
       assigned_to: fixedStaff ?? c.default_staff_id,
       start_period: start,
       end_period: end || null,
       active: true,
     };
-    const mid = existingByClient.get(c.id);
-    if (mid) {
-      const { error } = await supabase.from("client_compliances").update(row).eq("id", mid);
+    if (cur) {
+      const { error } = await supabase.from("client_compliances").update(row).eq("id", cur.id);
       if (error) return { errors: [error.message] };
       updated++;
     } else {

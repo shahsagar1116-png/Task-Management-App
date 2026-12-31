@@ -18,6 +18,8 @@ export type MappingRow = {
   periods: string[];
   /** GST compliance of a client with more than one GSTIN: the ticked GSTINs. Otherwise null. */
   gstins: string[] | null;
+  /** Set when this GST return does not suit the client's Composition setting. */
+  schemeNote: string | null;
 };
 
 /** Partners and managers: tick the compliances that apply to this client (M1, M3). */
@@ -78,6 +80,11 @@ export function MappingForm({
                 </td>
                 <td className="py-2 pr-4">
                   {r.name} <span className="text-xs text-muted-foreground">{r.category}</span>
+                  {r.schemeNote && (
+                    <div className={r.on ? "text-xs font-medium text-amber-700" : "text-xs text-muted-foreground"}>
+                      {r.on ? `Please check: ${r.schemeNote.charAt(0).toLowerCase()}${r.schemeNote.slice(1)}` : r.schemeNote}
+                    </div>
+                  )}
                   {r.gstins && (
                     <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
                       {gstins.map((g) => (

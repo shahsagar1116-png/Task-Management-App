@@ -1,7 +1,7 @@
 // Client master: field list, labels and validation shared by the add/edit
 // form, the Excel import and the Excel export. Pure functions, no imports, so
 // the unit tests can run them directly (npm run test:unit).
-import type { GstinInfo } from "@/lib/gst";
+import type { GstScheme, GstinInfo } from "@/lib/gst";
 import type { Role } from "@/lib/roles";
 
 export const CLIENT_TYPES = ["individual", "huf", "firm", "llp", "company", "trust"] as const;
@@ -52,11 +52,11 @@ export type ClientInput = {
   type?: string;
   pan?: string;
   gstins?: string;
-  /** Form only: name and Monthly / QRMP per GSTIN, as JSON (see cleanGstinInfo in gst.ts). */
+  /** Form only: name and Monthly / QRMP / Composition per GSTIN, as JSON (see cleanGstinInfo in gst.ts). */
   gstin_info?: string;
   /** Excel only: short names, one per GSTIN in the same order, separated by commas. */
   gstin_names?: string;
-  /** Excel only: Monthly or QRMP, one per GSTIN in the same order, separated by commas. */
+  /** Excel only: Monthly, QRMP or Composition, one per GSTIN in the same order, separated by commas. */
   gstin_schemes?: string;
   tan?: string;
   cin_llpin?: string;
@@ -113,7 +113,7 @@ export const EXCEL_COLUMNS: { key: keyof ClientInput; header: string; width: num
   { key: "pan", header: "PAN", width: 13, note: "10 characters, e.g. ABCPS1234K." },
   { key: "gstins", header: "GSTIN", width: 40, note: "15 characters. For more than one, separate with commas." },
   { key: "gstin_names", header: "GSTIN short names", width: 28, note: "Optional. One name per GSTIN, in the same order, separated by commas, e.g. Ahmedabad, Mumbai branch. Leave a gap for a GSTIN with no name: Ahmedabad, , Delhi." },
-  { key: "gstin_schemes", header: "GST filing", width: 18, note: "Optional. Monthly or QRMP for each GSTIN, in the same order, separated by commas, e.g. Monthly, QRMP." },
+  { key: "gstin_schemes", header: "GST filing", width: 18, note: "Optional. Monthly, QRMP or Composition for each GSTIN, in the same order, separated by commas, e.g. Monthly, QRMP." },
   { key: "tan", header: "TAN", width: 13, note: "10 characters, e.g. AHMS12345B." },
   { key: "cin_llpin", header: "CIN / LLPIN", width: 24, note: "CIN (21 characters) for companies, LLPIN (e.g. AAB-1234) for LLPs." },
   { key: "contact_person", header: "Contact person", width: 22, note: "" },
@@ -324,7 +324,7 @@ export function checkClient(input: ClientInput, staffList: StaffRef[]): CheckRes
     }
   }
 
-  // Short names and Monthly / QRMP, one per GSTIN in the same order (Excel).
+  // Short names and Monthly / QRMP / Composition, one per GSTIN in the same order (Excel).
   const gstin_info: GstinInfo = {};
   const listCells = (text: string | undefined) => {
     const parts = (text ?? "").split(/[,;\n]/).map((x) => x.trim());
@@ -334,15 +334,16 @@ export function checkClient(input: ClientInput, staffList: StaffRef[]): CheckRes
   const names = listCells(input.gstin_names);
   const schemes = listCells(input.gstin_schemes);
   if (names.length > gstins.length) errors.push(`There are ${names.length} GSTIN short names but ${gstins.length} GSTIN(s). Give one name per GSTIN, in the same order.`);
-  if (schemes.length > gstins.length) errors.push(`There are ${schemes.length} GST filing entries but ${gstins.length} GSTIN(s). Give Monthly or QRMP per GSTIN, in the same order.`);
+  if (schemes.length > gstins.length) errors.push(`There are ${schemes.length} GST filing entries but ${gstins.length} GSTIN(s). Give Monthly, QRMP or Composition per GSTIN, in the same order.`);
   gstins.forEach((g, i) => {
     const label = names[i] ?? "";
     const schemeText = (schemes[i] ?? "").toLowerCase().replace(/[^a-z]/g, "");
     if (label.length > 40) errors.push(`GSTIN short name "${label}" is longer than 40 characters.`);
-    let scheme: "monthly" | "qrmp" | undefined;
+    let scheme: GstScheme | undefined;
     if (["monthly", "month", "m"].includes(schemeText)) scheme = "monthly";
     else if (["qrmp", "quarterly", "quarter", "q"].includes(schemeText)) scheme = "qrmp";
-    else if (schemeText) errors.push(`GST filing "${schemes[i]}" should be Monthly or QRMP.`);
+    else if (["composition", "compositionscheme", "composite", "comp", "c"].includes(schemeText)) scheme = "composition";
+    else if (schemeText) errors.push(`GST filing "${schemes[i]}" should be Monthly, QRMP or Composition.`);
     if (label || scheme) gstin_info[g] = { ...(label ? { label } : {}), ...(scheme ? { scheme } : {}) };
   });
 

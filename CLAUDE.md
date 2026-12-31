@@ -88,6 +88,8 @@ The app ships with the compliance list below as seed data. Due dates are default
 | GSTR3BQ | GSTR-3B (QRMP, Gujarat) | GST | Quarterly | 22nd after quarter end |
 | PMT06 | GST PMT-06 payment (QRMP) | GST | Monthly (first two months of quarter) | 25th of next month |
 | GSTR9 | GSTR-9 / 9C annual return | GST | Annual | 31 December after FY end |
+| CMP08 | CMP-08 (composition) | GST | Quarterly | 18th after quarter end |
+| GSTR4 | GSTR-4 annual return (composition) | GST | Annual | 30 June after FY end |
 | TDSPAY | TDS / TCS payment | TDS | Monthly | 7th of next month (30 April for March) |
 | TDSRET | TDS return 24Q / 26Q / 27Q | TDS | Quarterly | 31 Jul, 31 Oct, 31 Jan, 31 May |
 | TCSRET | TCS return 27EQ | TDS | Quarterly | 15 Jul, 15 Oct, 15 Jan, 15 May |
@@ -286,3 +288,4 @@ WhatsApp Business API, client portal for document upload, billing and timesheets
 - **Lists over 1,000 rows:** Supabase returns at most 1,000 rows per request whatever `.limit()` says. Use `fetchAll()` (`src/lib/supabase/fetch-all.ts`) for lists that can grow longer.
 - **Reviewer per client (0022_client_reviewer.sql):** `clients.default_reviewer_id` (a partner or manager) is set on the client form or in the "Reviewer" column of the Excel template/import/export. Recurring tasks start with it (`task_stage_time` trigger, `client_reviewer()`), the New task form pre-fills it, and a task sent for review without a reviewer goes to it before falling back to the first partner. Changing it does not touch tasks that already have a reviewer. The template's "Assigned staff" and "Reviewer" cells have a drop-down of the firm's active users (names on its "Team" sheet).
 - **Editing users:** on the Users page a partner clicks "Edit" beside a name (`settings/users/user-row.tsx`, `updateUser`) to change the name and mobile, their own included. The email is the login and is not editable there. Mobiles are saved as 10 digits (`normalizeMobile`).
+- **Composition GST (0023_composition_gst.sql):** each GSTIN's scheme (`clients.gstin_info`) is monthly, qrmp or composition. Only composition GSTINs get CMP08 and GSTR4 by default; GSTR1, GSTR3B, their QRMP versions, PMT06 and GSTR9 never go to them by default (a blank scheme counts as regular). Rules: `gstCompositionFits`, `gstSchemeFits`, `defaultMappingGstins` in `src/lib/gst.ts`, repeated in SQL (`gst_composition_fits`, `gst_scheme_fits`, `default_mapping_gstins`); change both together. Bulk mapping leaves out clients on the wrong side (`gstFitsClient`); on the client's Compliances tab a person may still tick one, with a "Please check" note unless it has a last period. Changing the scheme of an existing GSTIN does not change its mappings.

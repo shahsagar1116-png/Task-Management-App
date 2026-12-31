@@ -3,7 +3,7 @@ import { getSession, can } from "@/lib/session";
 import { CLIENT_TYPE_LABELS } from "@/lib/clients";
 import { XLSX_TYPE, clientWorkbook } from "@/lib/excel";
 
-const GST_FILING_WORDS: Record<string, string> = { monthly: "Monthly", qrmp: "QRMP" };
+const GST_FILING_WORDS: Record<string, string> = { monthly: "Monthly", qrmp: "QRMP", composition: "Composition" };
 import { findClients, firmStaff, parseFilters } from "../query";
 
 // Client list as Excel, with the same filters as the screen. The columns match

@@ -5,7 +5,9 @@ import {
   cleanGstinInfo,
   complianceForMessage,
   defaultMappingGstins,
+  gstCompositionFits,
   gstDueShift,
+  gstFitsClient,
   gstSchemeFits,
   gstState,
   gstinName,
@@ -32,6 +34,26 @@ test("scheme decides which GST returns fit", () => {
   const info = { [G24]: { scheme: "qrmp" }, [G27]: { scheme: "monthly" } };
   assert.deepEqual(defaultMappingGstins("GSTR3B", [G24, G27, G07], info), [G27, G07]);
   assert.deepEqual(defaultMappingGstins("GSTR3BQ", [G27], info), [G27], "none fits: all");
+});
+
+test("composition: CMP-08 and GSTR-4 only, never mixed with the regular returns", () => {
+  for (const c of ["GSTR1", "GSTR3B", "GSTR1Q", "GSTR3BQ", "PMT06", "GSTR9"]) assert.equal(gstSchemeFits(c, "composition"), false, c);
+  for (const c of ["CMP08", "GSTR4"]) {
+    assert.equal(gstSchemeFits(c, "composition"), true);
+    for (const s of ["monthly", "qrmp", undefined]) assert.equal(gstSchemeFits(c, s), false, `${c} ${s}`);
+  }
+  assert.equal(gstCompositionFits("GSTR3B", undefined), true);
+  assert.equal(gstSchemeFits("ITC04", "composition"), true, "a type added by the firm goes to all");
+  const info = { [G24]: { scheme: "composition" }, [G27]: { scheme: "qrmp" } };
+  assert.deepEqual(defaultMappingGstins("CMP08", [G24, G27, G07], info), [G24]);
+  assert.deepEqual(defaultMappingGstins("GSTR3B", [G24, G27], info), [G27], "none fits: all, but not the composition one");
+  assert.deepEqual(defaultMappingGstins("GSTR3B", [G24], info), []);
+  assert.deepEqual(defaultMappingGstins("CMP08", [G27, G07], info), []);
+  assert.equal(gstFitsClient("GSTR9", [G24], info), false);
+  assert.equal(gstFitsClient("GSTR9", [G24, G27], info), true);
+  assert.equal(gstFitsClient("CMP08", [], {}), false);
+  assert.equal(gstFitsClient("GSTR3B", [], null), true);
+  assert.deepEqual(cleanGstinInfo({ [G24]: { scheme: "composition" } }, [G24]), { [G24]: { scheme: "composition" } });
 });
 
 test("names, titles and messages", () => {

@@ -14,7 +14,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { firmStaff } from "../query";
 import { Tag, Tags, clientTagHref } from "@/components/ui/tag";
 import { DeleteClientButton } from "./delete-button";
-import { GST_SCHEME_LABELS, defaultMappingGstins, gstState, gstinName, type GstinInfo } from "@/lib/gst";
+import { GST_SCHEME_LABELS, defaultMappingGstins, gstCompositionFits, gstState, isCompositionReturn, gstinName, type GstinInfo } from "@/lib/gst";
 import { MappingForm, type MappingRow } from "./mapping-form";
 import { defaultStartPeriod, periodOptions, todayIst } from "@/lib/compliance";
 import { listComplianceTypes } from "@/lib/compliance-db";
@@ -229,6 +229,15 @@ async function EditCompliances({
   ]);
   if (!types.length) return <Empty>No compliance types yet. Run the Phase 3 database update first.</Empty>;
   const byType = new Map((maps ?? []).map((m) => [m.compliance_type_id, m]));
+  // A GST return on the wrong side of the composition / regular line for this
+  // client. One with a last period is fine: the client moved to or from composition.
+  const schemeNote = (t: { code: string; category: string }, m: { active: boolean; end_period: string | null; gstins: string[] } | undefined) => {
+    if (t.category !== "GST" || !gstins.length) return null;
+    const wrong = (g: string) => !gstCompositionFits(t.code, gstinInfo[g]?.scheme);
+    const on = !!m?.active;
+    if (on ? m.end_period || !(m.gstins.length ? m.gstins : gstins).some(wrong) : !gstins.every(wrong)) return null;
+    return isCompositionReturn(t.code) ? "Only for GSTINs set to Composition" : "Not for composition GSTINs";
+  };
   const rows: MappingRow[] = types
     .filter((t) => t.frequency !== "one-time")
     .map((t) => {
@@ -251,6 +260,7 @@ async function EditCompliances({
               ? m.gstins
               : defaultMappingGstins(t.code, gstins, gstinInfo)
             : null,
+        schemeNote: schemeNote(t, m),
         // Keep an older saved period selectable even if it is outside the usual range.
         periods: [start, m?.end_period].some((p) => p && !periods.includes(p))
           ? [...new Set([start, ...(m?.end_period ? [m.end_period] : []), ...periods])]

@@ -4,6 +4,7 @@ import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { CLIENT_TYPES, CLIENT_TYPE_LABELS, TAG_MAX_LENGTH, cleanTag } from "@/lib/clients";
+import { gstFitsClient, isCompositionReturn, type GstinInfo } from "@/lib/gst";
 import { FREQUENCY_LABELS, defaultStartPeriod, periodOptions } from "@/lib/compliance";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -39,11 +40,12 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
 
   let clients: BulkClient[] = [];
   let truncated = false;
+  let otherScheme = 0; // left out: composition return for a regular client, or the reverse
   if (type) {
     const buildClients = () => {
       let query = supabase
         .from("clients")
-        .select("id, name, client_code, default_staff_id, tags")
+        .select("id, name, client_code, default_staff_id, tags, gstins, gstin_info")
         .eq("is_deleted", false)
         .eq("active", true);
       if ((CLIENT_TYPES as readonly string[]).includes(ctype)) query = query.eq("type", ctype);
@@ -56,7 +58,7 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
       return query.order("name").order("id");
     };
     const [{ data }, { data: maps }] = await Promise.all([
-      fetchAll<{ id: string; name: string; client_code: string | null; default_staff_id: string | null; tags: string[] }>(buildClients, 2001),
+      fetchAll<{ id: string; name: string; client_code: string | null; default_staff_id: string | null; tags: string[]; gstins: string[]; gstin_info: GstinInfo | null }>(buildClients, 2001),
       fetchAll<{ client_id: string; assigned_to: string | null; start_period: string | null; end_period: string | null; active: boolean }>(() =>
         supabase
           .from("client_compliances")
@@ -69,7 +71,12 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
     truncated = data.length > 2000;
     const mapBy = new Map(maps.map((m) => [m.client_id, m]));
 
-    clients = data.slice(0, 2000).map((c) => {
+    const listed = data.slice(0, 2000);
+    const suited = type.category === "GST"
+      ? listed.filter((c) => mapBy.get(c.id)?.active || gstFitsClient(type.code, c.gstins, c.gstin_info))
+      : listed;
+    otherScheme = listed.length - suited.length;
+    clients = suited.map((c) => {
       const m = mapBy.get(c.id);
       return {
         id: c.id,
@@ -190,6 +197,10 @@ export default async function BulkMapPage({ searchParams }: { searchParams: Prom
             <CardTitle>2. Tick the clients and apply {type.name}</CardTitle>
             <CardDescription>
               Clients already mapped are updated with the staff and periods you choose here.
+              {otherScheme > 0 &&
+                (isCompositionReturn(type.code)
+                  ? ` ${otherScheme} client(s) are not listed because no GSTIN of theirs is set to Composition (set it with Edit on the client's page).`
+                  : ` ${otherScheme} client(s) are not listed because they are composition clients.`)}
               {truncated && " Only the first 2,000 clients are shown; use the filters to narrow the list."}
             </CardDescription>
           </CardHeader>
