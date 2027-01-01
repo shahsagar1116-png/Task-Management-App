@@ -17,6 +17,7 @@ import {
 } from "@/lib/compliance";
 import { fillCalendar } from "@/lib/compliance-db";
 import { gstFitsClient, type GstinInfo } from "@/lib/gst";
+import { parseSteps } from "@/lib/steps";
 import { canReview } from "@/lib/reviewers";
 import type { Role } from "@/lib/roles";
 
@@ -33,7 +34,7 @@ export type TypeFormState = { errors?: string[]; values?: TypeInput };
 
 const TYPE_FIELDS: (keyof TypeInput)[] = [
   "code", "name", "category", "frequency", "annual_label", "rule_day", "rule_months",
-  "exc_month", "exc_day", "exc_months", "skip_quarter_end", "checklist", "requires_ack",
+  "exc_month", "exc_day", "exc_months", "skip_quarter_end", "checklist", "requires_ack", "steps",
 ];
 
 /** Add (no id) or edit (with id) a compliance type. Partners and managers only. */
@@ -47,6 +48,8 @@ export async function saveComplianceType(_prev: TypeFormState, formData: FormDat
   if (!session) return { errors: ["Your role is not allowed to change compliance types."], values };
 
   const { record, errors } = checkTypeInput(values);
+  const { steps, errors: stepErrors } = parseSteps(values.steps);
+  errors.push(...stepErrors);
   if (errors.length) return { errors, values };
 
   const supabase = await createClient();
@@ -90,6 +93,18 @@ export async function saveComplianceType(_prev: TypeFormState, formData: FormDat
     saved = data;
   }
 
+  // Work steps, in the same order as on the screen.
+  const { data: stepTasks, error: stepsError } = await supabase.rpc("save_compliance_steps", {
+    p_type: saved.id,
+    p_steps: steps,
+    p_tasks: !!id && formData.get("steps_tasks") === "on",
+  });
+  if (stepsError) {
+    revalidatePath("/compliances");
+    const open = id ? "" : " Open it from the Compliance types list to add them.";
+    return { errors: [`The compliance was saved, but not its work steps: ${stepsError.message}.${open}`], values };
+  }
+
   // Recalculate upcoming dates that were not extended, if asked (edit only).
   let recalculated = 0;
   if (id && recalc && saved.default_due_rule) {
@@ -125,12 +140,12 @@ export async function saveComplianceType(_prev: TypeFormState, formData: FormDat
 
   revalidatePath("/compliances");
   revalidatePath("/due-dates");
-  redirect(`/compliances?saved=${encodeURIComponent(saved.code)}&added=${added}&recalc=${recalculated}`);
+  redirect(`/compliances?saved=${encodeURIComponent(saved.code)}&added=${added}&recalc=${recalculated}&tasks=${stepTasks ?? 0}`);
 }
 
 // ---------- Mapping on the client page (M1, M3) ------------------------------
 
-export type MappingFormState = { errors?: string[]; saved?: number; tasks?: number };
+export type MappingFormState = { errors?: string[]; saved?: number; tasks?: number; stepTasks?: number };
 
 /** Saves which compliances apply to one client, who does and reviews each, and from / to which period. */
 export async function saveClientMappings(_prev: MappingFormState, formData: FormData): Promise<MappingFormState> {
@@ -144,7 +159,7 @@ export async function saveClientMappings(_prev: MappingFormState, formData: Form
     supabase.from("compliance_types").select(COMPLIANCE_TYPE_COLUMNS).eq("is_deleted", false).returns<ComplianceType[]>(),
     supabase
       .from("client_compliances")
-      .select("id, compliance_type_id, assigned_to, reviewer_id, start_period, end_period, active, gstins")
+      .select("id, compliance_type_id, assigned_to, reviewer_id, start_period, end_period, active, gstins, steps_off, steps_extra")
       .eq("client_id", clientId)
       .eq("is_deleted", false)
       .returns<
@@ -157,6 +172,8 @@ export async function saveClientMappings(_prev: MappingFormState, formData: Form
           end_period: string | null;
           active: boolean;
           gstins: string[];
+          steps_off: string[];
+          steps_extra: string[];
         }[]
       >(),
     supabase.from("users").select("id, role, active").eq("is_deleted", false).returns<{ id: string; role: Role; active: boolean }[]>(),
@@ -169,6 +186,7 @@ export async function saveClientMappings(_prev: MappingFormState, formData: Form
 
   const errors: string[] = [];
   const writes: { id?: string; row: Record<string, unknown> }[] = [];
+  const newSteps: string[] = []; // compliances whose steps change for this client
   const newReviewer = new Map<string | null, string[]>(); // reviewer -> compliances that change to them
   for (const t of types ?? []) {
     if (t.frequency === "one-time") continue;
@@ -199,6 +217,23 @@ export async function saveClientMappings(_prev: MappingFormState, formData: Form
         continue;
       }
     }
+    // Work steps: standard ones left out for this client, and its own extra ones.
+    // Only sent for compliances that have steps.
+    let steps: { steps_off: string[]; steps_extra: string[] } | undefined;
+    const listed = formData.getAll(`steplist_${t.id}`).map(String).filter((s) => UUID.test(s));
+    if (formData.has(`stepextra_${t.id}`)) {
+      const ticked = new Set(formData.getAll(`step_${t.id}`).map(String));
+      const extra = parseSteps(String(formData.get(`stepextra_${t.id}`)), 20);
+      if (extra.errors.length) {
+        errors.push(...extra.errors.map((e) => `${t.name}: ${e}`));
+        continue;
+      }
+      steps = { steps_off: listed.filter((s) => !ticked.has(s)), steps_extra: extra.steps.map((s) => s.name) };
+    }
+    const sameSteps =
+      !steps ||
+      (steps.steps_off.join() === listed.filter((s) => cur?.steps_off.includes(s)).join() &&
+        JSON.stringify(steps.steps_extra) === JSON.stringify(cur?.steps_extra ?? []));
     const row = {
       assigned_to: staff && userIds.has(staff) ? staff : null,
       reviewer_id: reviewerIds.has(reviewer) ? reviewer : null, // blank = the client's reviewer
@@ -206,6 +241,7 @@ export async function saveClientMappings(_prev: MappingFormState, formData: Form
       end_period: end || null,
       active: true,
       ...(gstins ? { gstins } : {}),
+      ...(steps ?? {}),
     };
     if (
       cur &&
@@ -214,9 +250,11 @@ export async function saveClientMappings(_prev: MappingFormState, formData: Form
       cur.reviewer_id === row.reviewer_id &&
       cur.start_period === row.start_period &&
       cur.end_period === row.end_period &&
-      (!gstins || gstins.join() === cur.gstins.join())
+      (!gstins || gstins.join() === cur.gstins.join()) &&
+      sameSteps
     )
       continue;
+    if (!sameSteps) newSteps.push(t.id);
     if ((cur?.reviewer_id ?? null) !== row.reviewer_id)
       newReviewer.set(row.reviewer_id, [...(newReviewer.get(row.reviewer_id) ?? []), t.id]);
     writes.push(cur ? { id: cur.id, row } : { row: { ...row, client_id: clientId, compliance_type_id: t.id, firm_id: session.user.firm_id } });
@@ -242,10 +280,18 @@ export async function saveClientMappings(_prev: MappingFormState, formData: Form
       if (error) return { errors: [`The compliances were saved, but the open tasks were not changed: ${error.message}`] };
       tasks += (data as { tasks: number }).tasks;
     }
-    if (tasks) revalidatePath("/tasks");
   }
+  let stepTasks = 0;
+  if (formData.get("steps_tasks") === "on") {
+    for (const typeId of newSteps) {
+      const { data, error } = await supabase.rpc("sync_client_steps", { p_client: clientId, p_type: typeId });
+      if (error) return { errors: [`The compliances were saved, but the steps on open tasks were not changed: ${error.message}`] };
+      stepTasks += Number(data);
+    }
+  }
+  if (tasks || stepTasks) revalidatePath("/tasks");
   revalidatePath(`/clients/${clientId}`);
-  return { saved: writes.length, tasks };
+  return { saved: writes.length, tasks, stepTasks };
 }
 
 // ---------- Bulk mapping (M2) -------------------------------------------------

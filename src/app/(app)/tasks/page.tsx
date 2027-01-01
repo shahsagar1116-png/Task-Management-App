@@ -23,7 +23,7 @@ import {
 } from "./query";
 import { TaskTable, type TableRow } from "./task-table";
 import { pageLists } from "../page-lists";
-import { DueDate, PriorityBadge, StageAge } from "./ui";
+import { DueDate, PriorityBadge, StageAge, StepsProgress } from "./ui";
 import { Avatar } from "@/components/ui/avatar";
 
 export const metadata = { title: "Tasks" };
@@ -84,6 +84,8 @@ export default async function TasksPage({
     reviewer: t.reviewer_id ? (userName.get(t.reviewer_id) ?? "") : "",
     ack: t.status === "filed" ? (t.acknowledgement_no ?? "") : "",
     deleted: t.is_deleted,
+    stepsTotal: t.steps_total,
+    stepsDone: t.steps_done,
     stage: stageAge(t.status, t.status_changed_at, today),
   }));
 
@@ -410,6 +412,7 @@ function Board({ rows, today, status }: { rows: TableRow[]; today: string; statu
                 </span>
                 <span className="text-xs text-muted-foreground">{r.client}</span>
                 {r.ack && <span className="font-mono text-xs text-muted-foreground">ARN {r.ack}</span>}
+                <StepsProgress total={r.stepsTotal} done={r.stepsDone} />
                 <StageAge stage={r.stage} status={r.status} />
                 <span className="mt-1 flex items-center justify-between text-xs">
                   <DueDate due={r.due} status={r.status} today={today} />

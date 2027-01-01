@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import type { TaskStatus } from "@/lib/tasks";
-import { addComment, addDocument, changeStatus, type SimpleState } from "../actions";
+import { addComment, addDocument, addStep, changeStatus, type SimpleState } from "../actions";
 import { textareaClass } from "../ui";
 import { cn } from "@/lib/utils";
 
@@ -66,6 +66,7 @@ export function NextStepForm({
   reviewers,
   defaultReviewer,
   defaultFollowUp,
+  stepsLeft,
 }: {
   id: string;
   current: TaskStatus;
@@ -79,15 +80,24 @@ export function NextStepForm({
   reviewers: { id: string; name: string }[];
   defaultReviewer: string;
   defaultFollowUp: string;
+  /** Work steps still to do: the task cannot go for review or be filed until this is 0. */
+  stepsLeft: number;
 }) {
   const [state, action, pending] = useActionState<SimpleState, FormData>(changeStatus, {});
   const [open, setOpen] = useState<Step | null>(null);
   const steps = stepsFor(current, options, canClose, isMine);
+  const blocked = (to: TaskStatus) => stepsLeft > 0 && (to === "ready_for_review" || to === "filed");
+  const stepsNote = steps.some((st) => blocked(st.to))
+    ? `${stepsLeft} step${stepsLeft === 1 ? " is" : "s are"} still to do. Tick ${stepsLeft === 1 ? "it" : "them"} or mark “Not needed” before ${
+        current === "ready_for_review" ? "filing" : "sending for review or filing"
+      }.`
+    : null;
 
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-slate-600">{hint}</p>
       <Result state={state} />
+      {stepsNote && <p className="text-sm font-medium text-amber-700">{stepsNote}</p>}
       {steps.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {steps.map((st) =>
@@ -104,6 +114,7 @@ export function NextStepForm({
                 key={st.to}
                 type="button"
                 variant={open?.to === st.to ? "default" : st.tone}
+                disabled={blocked(st.to)}
                 aria-expanded={open?.to === st.to}
                 onClick={() => setOpen(open?.to === st.to ? null : st)}
                 className={cn(st.tone === "ghost" && open?.to !== st.to && "text-muted-foreground")}
@@ -115,7 +126,7 @@ export function NextStepForm({
         </div>
       )}
 
-      {open && (
+      {open && !blocked(open.to) && (
         <form
           key={open.to}
           action={action}
@@ -208,6 +219,20 @@ export function CommentForm({ taskId }: { taskId: string }) {
           {pending ? "Adding…" : "Add comment"}
         </Button>
       </div>
+    </form>
+  );
+}
+
+export function AddStepForm({ taskId }: { taskId: string }) {
+  const [state, action, pending] = useActionState<SimpleState, FormData>(addStep, {});
+  return (
+    <form key={state.n ?? 0} action={action} className="flex flex-wrap items-center gap-2">
+      <input type="hidden" name="task_id" value={taskId} />
+      <Input name="name" required maxLength={100} placeholder="Add a step to this task only" aria-label="New step" className="max-w-xs" />
+      <Button type="submit" size="sm" variant="outline" disabled={pending}>
+        {pending ? "Adding…" : "Add"}
+      </Button>
+      {state.error && <span className="text-sm text-destructive">{state.error}</span>}
     </form>
   );
 }

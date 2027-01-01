@@ -778,6 +778,88 @@ r = await as(M, `select due_date::text d from tasks where id='${T4}'`); check("e
   r = await as(P, `insert into clients (name, type, mobile) values ('Society','aop','+17325550123') returning type`); check("AOP client can be saved", r.rows?.[0]?.type === "aop", r);
   r = await as(P, `insert into clients (name, type) values ('Club','club')`); check("unknown client type refused", !!r.error, r);
 }
+// Work steps inside a task (0028)
+{
+  await as(P, `insert into compliance_types (code, name, category, frequency, default_due_rule) values ('MACC','Monthly accounting','Other','monthly','M+1:10')`);
+  const T = (await q(`select id from compliance_types where firm_id='${firmA}' and code='MACC'`)).rows[0].id;
+  const cl = (await as(P, `insert into clients (name) values ('Steps Co') returning id`)).rows[0].id;
+  const cl2 = (await as(P, `insert into clients (name) values ('Steps Two') returning id`)).rows[0].id;
+  await as(P, `insert into client_compliances (client_id, compliance_type_id, start_period) values ('${cl}','${T}','Jan-2027'),('${cl2}','${T}','Jan-2027')`);
+  const save = (uid, steps, tasks = true) => as(uid, `select public.save_compliance_steps('${T}','${JSON.stringify(steps)}'::jsonb,${tasks}) n`);
+  const std = async () => (await q(`select id, name from compliance_steps where compliance_type_id='${T}' and not is_deleted order by position`)).rows;
+  const steps = async (t) => (await q(`select id, name, state, origin, done_by, done_at from task_steps where task_id='${t}' and not is_deleted order by position`)).rows;
+  const names = async (t) => (await steps(t)).map((x) => x.name).join();
+  const task = async (t) => (await q(`select status, steps_total n, steps_done d from tasks where id='${t}'`)).rows[0];
+  const make = async (c, period, who = S) => (await as(P, `insert into tasks (client_id, compliance_type_id, period_label, title, assigned_to, reviewer_id) values ('${c}','${T}','${period}','Acc ${period}','${who}','${M}') returning id`)).rows[0].id;
+  const mark = (uid, id, state) => as(uid, `update task_steps set state='${state}' where id='${id}' returning done_by, done_at`);
+
+  const before = await make(cl, "Dec-2026");
+  check("no steps: numbers are 0", (await task(before)).n === 0);
+  r = await save(S, [{ name: "x" }]); check("staff cannot set steps", !!r.error, r);
+  r = await save(O, [{ name: "x" }]); check("another firm cannot set steps", !!r.error, r);
+  r = await as(P, `insert into compliance_steps (firm_id, compliance_type_id, name) values ('${firmA}','${T}','x')`); check("steps are saved only through the function", !!r.error, r);
+  r = await save(M, [{ name: "Bills" }, { name: "Bank" }, { name: "bank " }]); check("same step twice refused", !!r.error, r);
+  r = await save(M, [{ name: "Bills" }, { name: " Bank " }, { name: "Journals" }]); check("manager sets steps, open task gets them", r.rows?.[0].n === 1 && await names(before) === "Bills,Bank,Journals", r);
+  r = await save(M, await std()); check("saving again changes nothing", r.rows?.[0].n === 0, r);
+  r = await as(O, `select id from compliance_steps`); check("other firm does not see steps", r.rows?.length === 0, r);
+
+  // One client: without Journals, with an extra step.
+  let st = await std();
+  await as(M, `update client_compliances set steps_off=array['${st[2].id}']::uuid[], steps_extra='{"Stock check"}' where client_id='${cl}' and compliance_type_id='${T}'`);
+  r = await as(S, `select public.sync_client_steps('${cl}','${T}')`); check("staff cannot sync a client's steps", !!r.error, r);
+  r = await as(M, `select public.sync_client_steps('${cl}','${T}') n`); check("client's own steps reach its open task", r.rows?.[0].n === 1 && await names(before) === "Bills,Bank,Stock check", await steps(before));
+  const t1 = await make(cl, "Jan-2027"), t2 = await make(cl2, "Jan-2027", S2);
+  check("new tasks start with the client's list", await names(t1) === "Bills,Bank,Stock check" && await names(t2) === "Bills,Bank,Journals");
+  r = await q(`select count(*)::int n from task_activity where task_id='${t1}'`); check("copied steps do not fill the history", r.rows[0].n === 1, r);
+
+  // Working on it.
+  let s1 = await steps(t1);
+  r = await as(S2, `select id from task_steps where task_id='${t1}'`); check("staff does not see others' steps", r.rows?.length === 0, r);
+  r = await mark(S2, s1[0].id, "done"); check("staff cannot tick others' steps", r.rows?.length === 0, r);
+  await as(P, `select public.set_role_permission('manager','tasks_all',false)`);
+  r = await mark(M, s1[0].id, "done"); check("reviewer cannot tick before review", r.rows?.length === 0, r);
+  r = await mark(S, s1[0].id, "done"); check("staff ticks a step: who and when saved", r.rows?.[0]?.done_by === S && !!r.rows[0].done_at, r);
+  let k = await task(t1); check("first tick starts the task", k.status === "in_progress" && k.n === 3 && k.d === 1, k);
+  r = await as(S, `update tasks set status='ready_for_review' where id='${t1}'`); check("not for review with steps to do", /2 steps are still to do/.test(r.error ?? ""), r);
+  r = await as(P, `update tasks set status='filed' where id='${t1}'`); check("nor straight to filed", /2 steps are still to do/.test(r.error ?? ""), r);
+  await mark(S, s1[1].id, "done"); await mark(S, s1[2].id, "not_needed");
+  k = await task(t1); check("not needed is left out of the count", k.n === 2 && k.d === 2, k);
+  r = await as(S, `update task_steps set done_by='${M}', name='z', origin='standard' where id='${s1[0].id}' returning done_by, name`); check("who did it and the name cannot be changed", r.rows?.[0]?.done_by === S && r.rows[0].name === "Bills", r);
+  r = await as(S, `update tasks set steps_total=9, steps_done=9 where id='${t1}' returning steps_total n, steps_done d`); check("the numbers cannot be typed in", r.rows?.[0]?.n === 2 && r.rows[0].d === 2, r);
+  r = await as(S, `insert into task_steps (task_id, name, state, origin) values ('${t1}','GST ledger','done','standard') returning id, state, origin`); check("staff adds a step to own task, to do", r.rows?.[0]?.state === "pending" && r.rows[0].origin === "task", r);
+  const extra = r.rows[0].id;
+  r = await as(S, `insert into task_steps (task_id, name) values ('${t1}','gst LEDGER')`); check("no step twice", /already/.test(r.error ?? ""), r);
+  r = await as(S, `insert into task_steps (task_id, name) values ('${t2}','x')`); check("staff cannot add to others' task", !!r.error, r);
+  r = await as(S, `update task_steps set is_deleted=true where id='${extra}'`); check("staff cannot remove a step", !!r.error, r);
+  await mark(S, extra, "done");
+  r = await as(S, `update tasks set status='ready_for_review' where id='${t1}' returning status`); check("all done: sent for review", r.rows?.[0]?.status === "ready_for_review", r);
+  r = await mark(M, s1[1].id, "pending"); check("reviewer unticks a step in review", r.rows?.length === 1 && r.rows[0].done_by === null, r);
+  r = await as(P, `update tasks set status='filed' where id='${t1}'`); check("then it cannot be filed", /1 step is still to do/.test(r.error ?? ""), r);
+  await mark(M, s1[1].id, "done");
+  r = await as(P, `update tasks set status='filed' where id='${t1}' returning status`); check("filed once all is done", r.rows?.[0]?.status === "filed", r);
+  r = await mark(S, s1[0].id, "pending"); check("steps of a closed task are locked", /closed/.test(r.error ?? ""), r);
+  r = await q(`select action||':'||new_value a from task_activity where task_id='${t1}' and action like 'step_%'`); check("history of the steps", ["step_done:Bills", "step_not_needed:Stock check", "step_added:GST ledger", "step_pending:Bank"].every((a) => r.rows.some((x) => x.a === a)), r);
+  await as(P, `select public.set_role_permission('manager','tasks_all',true)`);
+
+  // Changing the standard list later.
+  const s2 = await steps(t2);
+  await mark(S2, s2[1].id, "done");
+  await as(S2, `insert into task_steps (task_id, name) values ('${t2}','Only here')`);
+  r = await as(P, `update task_steps set is_deleted=true where id='${s2[2].id}' returning id`); check("partner removes a step from one task", r.rows?.length === 1, r);
+  st = await std();
+  r = await save(M, [{ name: "Payroll" }, { id: st[0].id, name: "Bills booking" }, { id: st[2].id, name: "Journals" }], false); check("without the tick, tasks stay", r.rows?.[0].n === 0 && await names(t2) === "Bills,Bank,Only here", r);
+  r = await save(M, await std()); check("list change: added, renamed, done step kept, removed one stays away", await names(t2) === "Payroll,Bills booking,Bank,Only here" || await names(t2) === "Payroll,Bank,Bills booking,Only here", await steps(t2));
+  check("closed task keeps its steps", await names(t1) === "Bills,Bank,Stock check,GST ledger", await steps(t1));
+  check("client's choices survive the change", await names(before) === "Payroll,Bills booking,Stock check", await steps(before));
+  k = await task(t2); check("numbers follow", k.n === 4 && k.d === 1, k);
+
+  // The daily job makes them too.
+  await db.exec(`reset role; select set_config('request.jwt.claim.sub','',false)`);
+  await q(`insert into due_dates (firm_id, compliance_type_id, period_label, period_start, due_date) values ('${firmA}','${T}','Feb-2027','2027-02-01','2027-03-10')`);
+  await q(`select count(*) from public.generate_recurring_tasks(false, 30, '2027-03-01')`);
+  r = await q(`select steps_total n, status from tasks where client_id='${cl}' and period_label='Feb-2027'`); check("recurring task starts with its steps", r.rows[0]?.n === 3 && r.rows[0].status === "not_started", r);
+  await db.exec(fs.readFileSync(new URL("0028_task_steps.sql", dir), "utf8"));
+}
 // deactivated staff loses everything
 await db.exec(`update users set active=false where id='${S2}'`);
 r = await as(S2, `select count(*)::int n from users`); check("inactive user sees nothing", r.rows?.[0].n === 0, r);

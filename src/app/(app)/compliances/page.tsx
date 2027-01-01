@@ -14,13 +14,13 @@ export const metadata = { title: "Compliance types" };
 export default async function CompliancesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ saved?: string; added?: string; recalc?: string }>;
+  searchParams: Promise<{ saved?: string; added?: string; recalc?: string; tasks?: string }>;
 }) {
   const session = await requireSession();
   if (!can(session, "compliance_setup") && !can(session, "compliance_mapping")) return <NotAllowed who="someone allowed to set up or map compliances" />;
   const sp = await searchParams;
   const supabase = await createClient();
-  const [{ types, error }, { data: maps }] = await Promise.all([
+  const [{ types, error }, { data: maps }, { data: steps }] = await Promise.all([
     listComplianceTypes(supabase),
     // How many active clients each compliance is mapped to.
     fetchAll<{ compliance_type_id: string }>(() =>
@@ -31,9 +31,15 @@ export default async function CompliancesPage({
         .eq("active", true)
         .order("id"),
     ),
+    fetchAll<{ compliance_type_id: string }>(() =>
+      supabase.from("compliance_steps").select("compliance_type_id").eq("is_deleted", false).order("id"),
+    ),
   ]);
   const mapped = new Map<string, number>();
   for (const m of maps) mapped.set(m.compliance_type_id, (mapped.get(m.compliance_type_id) ?? 0) + 1);
+
+  const stepCount = new Map<string, number>();
+  for (const s of steps) stepCount.set(s.compliance_type_id, (stepCount.get(s.compliance_type_id) ?? 0) + 1);
 
   return (
     <div className="flex flex-col gap-4">
@@ -63,6 +69,7 @@ export default async function CompliancesPage({
           {sp.saved} saved.
           {Number(sp.recalc) > 0 && ` ${sp.recalc} upcoming due date(s) recalculated.`}
           {Number(sp.added) > 0 && ` ${sp.added} new date(s) added to the calendar.`}
+          {Number(sp.tasks) > 0 && ` Steps changed on ${sp.tasks} open task(s).`}
         </Alert>
       )}
       {error && <p className="text-sm text-destructive">Could not load compliance types: {error}</p>}
@@ -77,6 +84,7 @@ export default async function CompliancesPage({
                 <th className="px-4 py-2 font-medium">Category</th>
                 <th className="px-4 py-2 font-medium">Frequency</th>
                 <th className="px-4 py-2 font-medium">Default due date</th>
+                <th className="px-4 py-2 font-medium">Work steps</th>
                 <th className="px-4 py-2 font-medium">Checklist</th>
                 <th className="px-4 py-2 font-medium">Clients</th>
               </tr>
@@ -100,6 +108,7 @@ export default async function CompliancesPage({
                     {t.frequency === "annual" && <span className="text-muted-foreground"> ({t.annual_label})</span>}
                   </td>
                   <td className="px-4 py-2">{describeRule(t.default_due_rule)}</td>
+                  <td className="px-4 py-2">{stepCount.get(t.id) ? `${stepCount.get(t.id)} steps` : "—"}</td>
                   <td className="px-4 py-2">{t.default_checklist.length ? `${t.default_checklist.length} documents` : "—"}</td>
                   <td className="px-4 py-2">
                     {t.frequency === "one-time" ? (
@@ -114,7 +123,7 @@ export default async function CompliancesPage({
               ))}
               {types.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
                     No compliance types yet. Run the Phase 3 database update (0005_phase3_compliance.sql) to add the standard list.
                   </td>
                 </tr>

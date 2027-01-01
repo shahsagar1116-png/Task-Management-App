@@ -8,7 +8,7 @@ import { Alert } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
 import { TASK_STATUSES, TASK_STATUS_LABELS, type Priority, type TaskStatus } from "@/lib/tasks";
 import { bulkUpdate, type BulkState } from "./actions";
-import { DueDate, PriorityBadge, StageAge, StatusBadge } from "./ui";
+import { DueDate, PriorityBadge, StageAge, StatusBadge, StepsProgress } from "./ui";
 import { Avatar, Person } from "@/components/ui/avatar";
 
 export type TableRow = {
@@ -24,6 +24,8 @@ export type TableRow = {
   reviewer: string;
   ack: string;
   deleted: boolean;
+  stepsTotal: number;
+  stepsDone: number;
   stage: { days: number; stuck: boolean } | null;
 };
 
@@ -203,6 +205,7 @@ export function TaskTable({
                 </div>
               )}
               {r.ack && <div className="font-mono text-xs text-muted-foreground">ARN {r.ack}</div>}
+              <StepsProgress total={r.stepsTotal} done={r.stepsDone} />
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <StatusBadge status={r.status} />
                 <DueDate due={r.due} status={r.status} today={today} />
@@ -256,6 +259,7 @@ export function TaskTable({
                     <PriorityBadge priority={r.priority} />
                   </span>
                   {r.ack && <div className="font-mono text-xs text-muted-foreground">ARN {r.ack}</div>}
+                  <StepsProgress total={r.stepsTotal} done={r.stepsDone} className="mt-1" />
                 </td>
                 <td className="px-3 py-2.5">
                   {r.client && (

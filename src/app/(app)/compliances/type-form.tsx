@@ -6,6 +6,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { CATEGORIES, FREQUENCIES, FREQUENCY_LABELS, MONTHS, type TypeInput } from "@/lib/compliance";
+import { StepsEditor } from "@/components/ui/steps-editor";
+import { parseSteps } from "@/lib/steps";
 import { saveComplianceType, type TypeFormState } from "./actions";
 
 const textareaClass =
@@ -133,9 +135,25 @@ export function TypeForm({ id, initial }: { id?: string; initial: TypeInput }) {
         </fieldset>
       )}
 
+      <fieldset className="flex flex-col gap-3 rounded-lg border p-4">
+        <legend className="px-1 text-sm font-medium">Work steps (optional)</legend>
+        <p className="text-sm text-muted-foreground">
+          What your team does inside each task, in order. Example for monthly accounting: bills booking, bank reco, journals.
+          Every new task of this type starts with these steps, and it can be sent for review only when each one is ticked or
+          marked “Not needed”. To change the steps for one client, use that client&apos;s Compliances tab.
+        </p>
+        <StepsEditor name="steps" initial={parseSteps(v.steps).steps} />
+        {id && (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="steps_tasks" defaultChecked />
+            Also change the steps on open tasks already created (ticked steps are kept)
+          </label>
+        )}
+      </fieldset>
+
       <Field
         label="Document checklist"
-        hint="One document per line. Every new task of this type gets this list to tick off."
+        hint="Papers the client must send, one per line. Pending ones go into the message asking the client for documents."
       >
         <textarea name="checklist" defaultValue={v.checklist} className={`${textareaClass} ${field}`} />
       </Field>

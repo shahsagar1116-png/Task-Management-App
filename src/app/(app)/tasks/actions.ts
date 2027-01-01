@@ -17,6 +17,7 @@ import {
   type EditableField,
   type TaskStatus,
 } from "@/lib/tasks";
+import { STEP_MAX_LENGTH, isStepState } from "@/lib/steps";
 import { gstDueShift, gstinTitleSuffix, type GstinInfo } from "@/lib/gst";
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -330,6 +331,50 @@ export async function addDocument(_prev: SimpleState, fd: FormData): Promise<Sim
     .insert({ firm_id: session.user.firm_id, task_id: taskId, document_name: name });
   if (error) return { error: taskDbError(error.message) };
   revalidatePath(`/tasks/${taskId}`);
+  return { ok: "Added.", n: (_prev.n ?? 0) + 1 };
+}
+
+// ---------- Work steps (0028) --------------------------------------------------
+
+/** Ticks a step, unticks it or marks it "Not needed". Who and when is saved by the database. */
+export async function setStepState(fd: FormData): Promise<void> {
+  const id = str(fd, "step_id");
+  const taskId = str(fd, "task_id");
+  const state = str(fd, "state");
+  if (!UUID.test(id) || !UUID.test(taskId) || !isStepState(state)) return;
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("task_steps").update({ state }).eq("id", id).select("id");
+  stepSaved(taskId, error?.message ?? (data?.length ? null : "You are not allowed to change this task."));
+}
+
+export async function removeStep(fd: FormData): Promise<void> {
+  const id = str(fd, "step_id");
+  const taskId = str(fd, "task_id");
+  if (!UUID.test(id) || !UUID.test(taskId)) return;
+  const supabase = await createClient();
+  // The database checks the role ("Archive tasks"), as for documents.
+  const { error } = await supabase.from("task_steps").update({ is_deleted: true }).eq("id", id);
+  stepSaved(taskId, error?.message ?? null);
+}
+
+/** Shows the change, or why it could not be made (for example, the task was closed meanwhile). */
+function stepSaved(taskId: string, error: string | null) {
+  revalidatePath(`/tasks/${taskId}`);
+  revalidatePath("/tasks");
+  if (error) redirect(`/tasks/${taskId}?error=${encodeURIComponent(taskDbError(error))}`);
+}
+
+export async function addStep(_prev: SimpleState, fd: FormData): Promise<SimpleState> {
+  const taskId = str(fd, "task_id");
+  const name = str(fd, "name", STEP_MAX_LENGTH);
+  const session = await getSession();
+  if (!session || !UUID.test(taskId)) return { error: "Please sign in again." };
+  if (!name) return { error: "Enter the step." };
+  const supabase = await createClient();
+  const { error } = await supabase.from("task_steps").insert({ firm_id: session.user.firm_id, task_id: taskId, name });
+  if (error) return { error: taskDbError(error.message) };
+  revalidatePath(`/tasks/${taskId}`);
+  revalidatePath("/tasks");
   return { ok: "Added.", n: (_prev.n ?? 0) + 1 };
 }
 
