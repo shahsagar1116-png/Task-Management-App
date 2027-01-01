@@ -56,11 +56,13 @@ export type TaskRow = {
   next_follow_up_on: string | null;
   status_changed_at: string | null;
   is_deleted: boolean;
+  steps_total: number;
+  steps_done: number;
   clients: { name: string; client_code: string | null } | null;
 };
 
 export const TASK_LIST_COLUMNS =
-  "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, assigned_to, reviewer_id, client_id, compliance_type_id, gstin, source, next_follow_up_on, status_changed_at, is_deleted, clients(name, client_code)";
+  "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, assigned_to, reviewer_id, client_id, compliance_type_id, gstin, source, next_follow_up_on, status_changed_at, is_deleted, steps_total, steps_done, clients(name, client_code)";
 
 export const PAGE_SIZE = 100;
 export const DUE_FILTERS = ["overdue", "week", "soon", "followup", "done", "review", "stuck"] as const;

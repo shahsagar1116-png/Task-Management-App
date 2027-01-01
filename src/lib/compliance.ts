@@ -301,6 +301,7 @@ export type TypeInput = {
   exc_months?: string;
   skip_quarter_end?: string; // "on" or ""
   checklist?: string; // one document per line
+  steps?: string; // work steps as JSON (parseSteps in steps.ts); saved in compliance_steps
   requires_ack?: string; // "on" or ""
 };
 

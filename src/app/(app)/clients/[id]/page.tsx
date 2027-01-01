@@ -5,7 +5,7 @@ import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { CLIENT_COLUMNS, CLIENT_TYPE_LABELS, type Client } from "@/lib/clients";
 import { CLOSED_STATUSES, type TaskStatus } from "@/lib/tasks";
-import { DueDate, StatusBadge } from "../../tasks/ui";
+import { DueDate, StatusBadge, StepsProgress } from "../../tasks/ui";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
@@ -40,6 +40,8 @@ type TaskRow = {
   completed_on: string | null;
   acknowledgement_no: string | null;
   assigned_to: string | null;
+  steps_total: number;
+  steps_done: number;
 };
 
 const CHANNEL_LABELS: Record<string, string> = { whatsapp: "WhatsApp", email: "Email", call: "Call" };
@@ -219,12 +221,12 @@ async function EditCompliances({
   canChangeTasks: boolean;
 }) {
   const supabase = await createClient();
-  const [{ types }, extended, { data: maps }] = await Promise.all([
+  const [{ types }, extended, { data: maps }, { data: allSteps }] = await Promise.all([
     listComplianceTypes(supabase),
     openExtensions(supabase),
     supabase
       .from("client_compliances")
-      .select("compliance_type_id, assigned_to, reviewer_id, start_period, end_period, active, gstins")
+      .select("compliance_type_id, assigned_to, reviewer_id, start_period, end_period, active, gstins, steps_off, steps_extra")
       .eq("client_id", clientId)
       .eq("is_deleted", false)
       .returns<
@@ -236,8 +238,16 @@ async function EditCompliances({
           end_period: string | null;
           active: boolean;
           gstins: string[];
+          steps_off: string[];
+          steps_extra: string[];
         }[]
       >(),
+    supabase
+      .from("compliance_steps")
+      .select("id, name, compliance_type_id")
+      .eq("is_deleted", false)
+      .order("position")
+      .returns<{ id: string; name: string; compliance_type_id: string }[]>(),
   ]);
   if (!types.length) return <Empty>No compliance types yet. Run the Phase 3 database update first.</Empty>;
   const byType = new Map((maps ?? []).map((m) => [m.compliance_type_id, m]));
@@ -256,6 +266,10 @@ async function EditCompliances({
       const m = byType.get(t.id);
       const periods = periodOptions(t);
       const start = m?.start_period ?? defaultStartPeriod(t, undefined, extended.get(t.id));
+      const standard = (allSteps ?? [])
+        .filter((s) => s.compliance_type_id === t.id)
+        .map((s) => ({ id: s.id, name: s.name, on: !m?.steps_off.includes(s.id) }));
+      const extra = m?.steps_extra ?? [];
       return {
         typeId: t.id,
         name: t.name,
@@ -274,6 +288,7 @@ async function EditCompliances({
               : defaultMappingGstins(t.code, gstins, gstinInfo)
             : null,
         schemeNote: schemeNote(t, m),
+        steps: standard.length || extra.length ? { standard, extra } : null,
         // Keep an older saved period selectable even if it is outside the usual range.
         periods: [start, m?.end_period].some((p) => p && !periods.includes(p))
           ? [...new Set([start, ...(m?.end_period ? [m.end_period] : []), ...periods])]
@@ -379,7 +394,7 @@ async function Tasks({
   const list = `(${CLOSED_STATUSES.join(",")})`;
   let q = supabase
     .from("tasks")
-    .select("id, title, period_label, status, due_date, completed_on, acknowledgement_no, assigned_to")
+    .select("id, title, period_label, status, due_date, completed_on, acknowledgement_no, assigned_to, steps_total, steps_done")
     .eq("client_id", clientId)
     .eq("is_deleted", false);
   q = closed ? q.in("status", CLOSED_STATUSES) : q.not("status", "in", list);
@@ -413,6 +428,7 @@ async function Tasks({
               <Link href={`/tasks/${t.id}`} className="text-primary hover:underline">
                 {t.title}
               </Link>
+              <StepsProgress total={t.steps_total} done={t.steps_done} />
             </td>
             <td className="py-2 pr-4">{t.period_label}</td>
             <td className="py-2 pr-4">

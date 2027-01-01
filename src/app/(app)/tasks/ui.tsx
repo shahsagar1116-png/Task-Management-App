@@ -1,5 +1,6 @@
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { stepsText } from "@/lib/steps";
 import {
   PRIORITY_LABELS,
   TASK_STATUS_LABELS,
@@ -73,6 +74,24 @@ export function StageAge({
       title={stage.stuck ? "No movement for a while" : "Time in this status"}
     >
       {stage.stuck && "⚠ "}
+      {text}
+    </span>
+  );
+}
+
+/** "2 of 4 done" with a small bar. Nothing for a task without work steps. */
+export function StepsProgress({ total, done, className }: { total: number; done: number; className?: string }) {
+  const text = stepsText(total, done);
+  if (!text) return null;
+  const all = done >= total;
+  return (
+    <span
+      className={cn("flex items-center gap-1.5 whitespace-nowrap text-xs", all ? "font-medium text-emerald-700" : "text-muted-foreground", className)}
+      title="Work steps of this task"
+    >
+      <span aria-hidden className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-slate-200">
+        <span className={cn("block h-full rounded-full", all ? "bg-emerald-500" : "bg-indigo-500")} style={{ width: `${(done / total) * 100}%` }} />
+      </span>
       {text}
     </span>
   );

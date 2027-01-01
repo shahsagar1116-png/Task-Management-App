@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
+import { StepsEditor } from "@/components/ui/steps-editor";
 import { saveClientMappings, type MappingFormState } from "../../compliances/actions";
 
 export type MappingRow = {
@@ -22,6 +23,8 @@ export type MappingRow = {
   gstins: string[] | null;
   /** Set when this GST return does not suit the client's Composition setting. */
   schemeNote: string | null;
+  /** Work steps of this compliance and what differs for this client; null when it has none. */
+  steps: { standard: { id: string; name: string; on: boolean }[]; extra: string[] } | null;
 };
 
 /** Partners and managers: tick the compliances that apply to this client (M1, M3). */
@@ -63,6 +66,7 @@ export function MappingForm({
         <Alert tone="success">
           {state.saved ? `Saved ${state.saved} change(s).` : "No changes to save."}
           {!!state.tasks && ` Reviewer changed on ${state.tasks} open task${state.tasks === 1 ? "" : "s"}.`}
+          {!!state.stepTasks && ` Steps changed on ${state.stepTasks} open task${state.stepTasks === 1 ? "" : "s"}.`}
         </Alert>
       )}
       <p className="text-sm text-muted-foreground">
@@ -101,6 +105,12 @@ export function MappingForm({
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" name="reviewer_tasks" defaultChecked className="mt-0.5" />
           When I change a reviewer, also change it on open tasks already created
+        </label>
+      )}
+      {rows.some((r) => r.steps) && (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="steps_tasks" defaultChecked className="mt-0.5" />
+          When I change steps, also change them on open tasks already created (ticked steps are kept)
         </label>
       )}
       <div>
@@ -160,6 +170,7 @@ function Row({
             ))}
           </div>
         )}
+        {r.steps && <ClientSteps typeId={r.typeId} steps={r.steps} />}
       </td>
       <td className="py-2 pr-4 capitalize">{r.frequency}</td>
       <td className="py-2 pr-4">
@@ -207,5 +218,35 @@ function Row({
         </Select>
       </td>
     </tr>
+  );
+}
+
+/** The compliance's work steps for this client: untick what does not apply, add what is extra. */
+function ClientSteps({ typeId, steps }: { typeId: string; steps: NonNullable<MappingRow["steps"]> }) {
+  const off = steps.standard.filter((s) => !s.on).length;
+  const count = steps.standard.length - off + steps.extra.length;
+  return (
+    <details className="mt-1 text-xs">
+      <summary className="cursor-pointer text-indigo-600 hover:underline">
+        {count} step{count === 1 ? "" : "s"}
+        {(off > 0 || steps.extra.length > 0) && (
+          <span className="text-muted-foreground">
+            {" "}
+            ({[off ? `${off} left out` : "", steps.extra.length ? `${steps.extra.length} extra` : ""].filter(Boolean).join(", ")})
+          </span>
+        )}
+      </summary>
+      <div className="mt-1.5 flex min-w-[17rem] max-w-sm flex-col gap-1.5 rounded-lg border bg-slate-50/70 p-2.5">
+        {steps.standard.map((s) => (
+          <label key={s.id} className="flex items-center gap-2">
+            <input type="hidden" name={`steplist_${typeId}`} value={s.id} />
+            <input type="checkbox" name={`step_${typeId}`} value={s.id} defaultChecked={s.on} className="size-3.5" />
+            {s.name}
+          </label>
+        ))}
+        <p className="mt-1 text-muted-foreground">Extra steps only for this client:</p>
+        <StepsEditor name={`stepextra_${typeId}`} initial={steps.extra.map((name) => ({ name }))} addLabel="Add extra step" max={20} reorder={false} />
+      </div>
+    </details>
   );
 }

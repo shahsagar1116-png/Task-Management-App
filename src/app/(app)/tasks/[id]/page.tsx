@@ -13,6 +13,7 @@ import {
   addDays,
   dayCount,
   daysBetween,
+  isClosed,
   istDate,
   isPriority,
   isTaskStatus,
@@ -28,8 +29,9 @@ import { CheckboxSubmit, SubmitButton, TextSubmit } from "@/components/ui/submit
 import { userOptions } from "../query";
 import { DueDate, PriorityBadge, StageAge, StatusBadge, TaskProgress } from "../ui";
 import { Avatar, Person } from "@/components/ui/avatar";
-import { removeDocument, setTaskDeleted, toggleDocument } from "../actions";
-import { AddDocumentForm, CommentForm, NextStepForm } from "./forms";
+import { stepsText, type StepState } from "@/lib/steps";
+import { removeDocument, removeStep, setStepState, setTaskDeleted, toggleDocument } from "../actions";
+import { AddDocumentForm, AddStepForm, CommentForm, NextStepForm } from "./forms";
 import { InlineEdit, type InlineInput } from "./inline-edit";
 import { FollowUpPanel } from "./followup-panel";
 import { templatesForSending } from "@/lib/followups-db";
@@ -98,6 +100,11 @@ const ACTION_LABELS: Record<string, string> = {
   filed_on_change: "corrected the filing date",
   deleted: "archived the task",
   restored: "unarchived the task",
+  step_done: "ticked a step",
+  step_not_needed: "marked a step not needed",
+  step_pending: "unticked a step",
+  step_added: "added a step",
+  step_removed: "removed a step",
 };
 
 function istTime(at: string) {
@@ -128,7 +135,7 @@ export default async function TaskPage({
     .eq("id", id)
     .maybeSingle<Task>();
 
-  const [session, { data: t }, users, { data: docs }, { data: activity }, { data: followUps }, templates] = await Promise.all([
+  const [session, { data: t }, users, { data: docs }, { data: activity }, { data: followUps }, templates, { data: steps }] = await Promise.all([
     sessionP,
     taskP,
     userOptions(),
@@ -167,6 +174,14 @@ export default async function TaskPage({
         }[]
       >(),
     templatesForSending(supabase),
+    supabase
+      .from("task_steps")
+      .select("id, name, state, done_by, done_at")
+      .eq("task_id", id)
+      .eq("is_deleted", false)
+      .order("position")
+      .order("created_at")
+      .returns<{ id: string; name: string; state: StepState; done_by: string | null; done_at: string | null }[]>(),
   ]);
   const canAssign = can(session, "tasks_assign");
   const canClose = can(session, "tasks_close");
@@ -197,6 +212,10 @@ export default async function TaskPage({
   const canWork =
     canEdit &&
     (isMine || can(session, "tasks_all") || (t.reviewer_id === session.user.id && REVIEWER_STATUSES.includes(t.status)));
+  // Steps are locked once the task is closed (the database enforces the same).
+  const canStep = canWork && !isClosed(t.status);
+  const stepsLeft = (steps ?? []).filter((s) => s.state === "pending").length;
+  const stepsDone = (steps ?? []).filter((s) => s.state === "done").length;
   const reviewers = active.filter((u) => u.role !== "staff");
   // The task's reviewer, else the compliance's for this client, else the
   // client's, else the first partner (task_reviewer in the database).
@@ -420,7 +439,7 @@ export default async function TaskPage({
       )}
       {t.is_deleted && <Alert tone="error">This task is archived. Click “Unarchive task” to bring it back.</Alert>}
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex flex-col gap-4">
           {canEdit && (
             <Card className="border-indigo-200/80 ring-1 ring-indigo-100">
@@ -442,9 +461,76 @@ export default async function TaskPage({
                   reviewers={reviewers.map((u) => ({ id: u.id, name: u.id === session.user.id ? `${u.name} (you)` : u.name }))}
                   defaultReviewer={defaultReviewer}
                   defaultFollowUp={addDays(today, 3)}
+                  stepsLeft={stepsLeft}
                 />
               </CardContent>
             </Card>
+          )}
+
+          {((steps ?? []).length > 0 || canStep) && (
+            <CollapsibleCard
+              title="Steps"
+              extra={(steps ?? []).length === 0 ? "none" : (stepsText(stepsDone + stepsLeft, stepsDone) ?? "none needed")}
+              defaultOpen={(steps ?? []).length > 0}
+            >
+              <div className="flex flex-col gap-3">
+                {(steps ?? []).length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    Split this task into smaller jobs to tick off. To have the same steps every time, set them on the compliance type.
+                  </p>
+                ) : (
+                  <ul className="divide-y text-sm">
+                    {(steps ?? []).map((s) => (
+                      <li key={s.id} className="flex items-center gap-3 py-2">
+                        <form action={setStepState} className="flex">
+                          <input type="hidden" name="step_id" value={s.id} />
+                          <input type="hidden" name="task_id" value={t.id} />
+                          <input type="hidden" name="state" value={s.state === "done" ? "pending" : "done"} />
+                          <CheckboxSubmit
+                            checked={s.state === "done"}
+                            disabled={!canStep}
+                            label={s.state === "done" ? `Untick ${s.name}` : `Mark ${s.name} done`}
+                          />
+                        </form>
+                        <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
+                          <span className={s.state === "pending" ? "" : "text-muted-foreground line-through"}>{s.name}</span>
+                          {s.state !== "pending" && (
+                            <span className="block text-xs text-muted-foreground sm:ml-auto sm:text-right">
+                              {s.state === "done" ? "Done" : "Not needed"}
+                              {s.done_by && ` · ${name.get(s.done_by) ?? "Someone"}`}
+                              {s.done_at && ` · ${formatDate(istDate(s.done_at))} ${istTime(s.done_at)}`}
+                            </span>
+                          )}
+                        </div>
+                        {canStep && s.state !== "done" && (
+                          <form action={setStepState} className="flex">
+                            <input type="hidden" name="step_id" value={s.id} />
+                            <input type="hidden" name="task_id" value={t.id} />
+                            <input type="hidden" name="state" value={s.state === "pending" ? "not_needed" : "pending"} />
+                            <TextSubmit
+                              className="whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 py-0.5 text-xs text-slate-600 hover:border-indigo-200 hover:text-indigo-600"
+                              label={s.state === "pending" ? `Mark ${s.name} not needed` : `${s.name} is needed after all`}
+                            >
+                              {s.state === "pending" ? "Mark not needed" : "Undo"}
+                            </TextSubmit>
+                          </form>
+                        )}
+                        {canArchive && canStep && (
+                          <form action={removeStep} className="flex">
+                            <input type="hidden" name="step_id" value={s.id} />
+                            <input type="hidden" name="task_id" value={t.id} />
+                            <TextSubmit className="text-xs text-muted-foreground hover:text-destructive" label={`Remove ${s.name}`}>
+                              Remove
+                            </TextSubmit>
+                          </form>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {canStep && <AddStepForm taskId={t.id} />}
+              </div>
+            </CollapsibleCard>
           )}
 
           <Card className="lg:hidden">
@@ -589,7 +675,9 @@ export default async function TaskPage({
                   </div>
                   {a.action === "comment" ? (
                     <p className="mt-1 whitespace-pre-wrap">{a.comment}</p>
-                  ) : a.action === "created" || a.action === "deleted" || a.action === "restored" ? null : a.action === "remarks_change" ? (
+                  ) : a.action === "created" || a.action === "deleted" || a.action === "restored" ? null : a.action.startsWith("step_") ? (
+                    <p className="mt-0.5 font-medium">{a.new_value}</p>
+                  ) : a.action === "remarks_change" ? (
                     <p className="mt-0.5 whitespace-pre-wrap">{a.new_value ? `“${a.new_value}”` : "Remarks cleared"}</p>
                   ) : (
                     <p className="mt-0.5">

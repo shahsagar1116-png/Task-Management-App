@@ -71,9 +71,9 @@ export const ROLE_ACCESS: AccessGroup[] = [
         hint: "Also without \"See and work on all tasks\". Other people's tasks stay hidden",
         fixed: { partner: true, manager: true, staff: false },
       },
-      { action: "Archive and unarchive tasks", hint: "Also remove a document from a checklist", perm: "tasks_archive" },
+      { action: "Archive and unarchive tasks", hint: "Also remove a document or a work step from a task", perm: "tasks_archive" },
       { action: "Create own tasks, move status up to \"Ready for review\"", fixed: EVERYONE },
-      { action: "Comments, checklist ticks and follow-ups on own tasks", fixed: EVERYONE },
+      { action: "Comments, steps, checklist ticks and follow-ups on own tasks", fixed: EVERYONE },
     ],
   },
   {
