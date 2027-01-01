@@ -1,3 +1,4 @@
+import { TableScroll } from "@/components/ui/table-scroll";
 import Link from "next/link";
 import { Avatar } from "@/components/ui/avatar";
 import { notFound } from "next/navigation";
@@ -344,6 +345,7 @@ async function Compliances({
     >();
   if (!data?.length) return <Empty>No compliances mapped yet.</Empty>;
   return (
+    <TableScroll>
     <table className="w-full text-left text-sm">
       <thead className="border-b text-muted-foreground">
         <tr>
@@ -375,6 +377,7 @@ async function Compliances({
         ))}
       </tbody>
     </table>
+    </TableScroll>
   );
 }
 
@@ -411,6 +414,7 @@ async function Tasks({
       </Empty>
     );
   return (
+    <TableScroll>
     <table className="w-full text-left text-sm">
       <thead className="border-b text-muted-foreground">
         <tr>
@@ -442,6 +446,7 @@ async function Tasks({
         ))}
       </tbody>
     </table>
+    </TableScroll>
   );
 }
 
@@ -470,6 +475,7 @@ async function FollowUps({ clientId, staffName }: { clientId: string; staffName:
     >();
   if (!data?.length) return <Empty>No follow-ups yet.</Empty>;
   return (
+    <TableScroll>
     <table className="w-full text-left text-sm">
       <thead className="border-b text-muted-foreground">
         <tr>
@@ -499,5 +505,6 @@ async function FollowUps({ clientId, staffName }: { clientId: string; staffName:
         ))}
       </tbody>
     </table>
+    </TableScroll>
   );
 }

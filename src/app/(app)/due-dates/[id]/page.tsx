@@ -1,3 +1,4 @@
+import { TableScroll } from "@/components/ui/table-scroll";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSession, can } from "@/lib/session";
@@ -97,7 +98,8 @@ export default async function DueDatePage({
         <CardHeader>
           <CardTitle>Change history</CardTitle>
         </CardHeader>
-        <CardContent className="overflow-x-auto">
+        <CardContent>
+          <TableScroll>
           <table className="w-full min-w-[640px] text-left text-sm">
             <thead className="border-b text-muted-foreground">
               <tr>
@@ -122,6 +124,7 @@ export default async function DueDatePage({
               ))}
             </tbody>
           </table>
+          </TableScroll>
         </CardContent>
       </Card>
     </div>

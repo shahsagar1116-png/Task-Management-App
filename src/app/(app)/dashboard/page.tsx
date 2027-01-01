@@ -1,3 +1,4 @@
+import { TableScroll } from "@/components/ui/table-scroll";
 import Form from "next/form";
 import { gstinName, type GstinInfo } from "@/lib/gst";
 import Link from "next/link";
@@ -501,7 +502,8 @@ export default async function DashboardPage({
                     );
                   })}
                 </ul>
-                <div className="hidden overflow-x-auto sm:block">
+                <div className="hidden sm:block">
+                  <TableScroll>
                   <table className="w-full min-w-[760px] border-collapse text-sm">
                     <thead>
                       <tr className="text-left text-xs text-slate-500">
@@ -575,6 +577,7 @@ export default async function DashboardPage({
                       })()}
                     </tbody>
                   </table>
+                  </TableScroll>
                 </div>
               </>
             )}
@@ -644,7 +647,7 @@ export default async function DashboardPage({
                 </p>
               ) : (
                 grid && (
-                  <div className="overflow-x-auto">
+                  <TableScroll>
                     <table className="w-full border-collapse text-xs">
                       <thead>
                         <tr>
@@ -693,7 +696,7 @@ export default async function DashboardPage({
                         ))}
                       </tbody>
                     </table>
-                  </div>
+                  </TableScroll>
                 )
               )}
               <div className="flex flex-wrap gap-2 text-xs">

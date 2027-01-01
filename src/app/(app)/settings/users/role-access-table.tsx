@@ -1,3 +1,4 @@
+import { TableScroll } from "@/components/ui/table-scroll";
 import { ROLES, ROLE_LABELS, type Role } from "@/lib/roles";
 import { ROLE_ACCESS, accessFor, type Access } from "@/lib/role-access";
 import type { Permission } from "@/lib/permissions";
@@ -42,7 +43,7 @@ export function RoleAccessTable({
   editable?: boolean;
 }) {
   return (
-    <div className="overflow-x-auto">
+    <TableScroll>
       <table className="w-full min-w-[640px] text-left text-sm">
         <thead>
           <tr className="border-b border-slate-200">
@@ -97,7 +98,7 @@ export function RoleAccessTable({
           </tbody>
         ))}
       </table>
-    </div>
+    </TableScroll>
   );
 }
 

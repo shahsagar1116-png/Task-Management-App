@@ -1,3 +1,4 @@
+import { TableScroll } from "@/components/ui/table-scroll";
 import { requireSession } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { ROLES, ROLE_LABELS, type AppUser } from "@/lib/roles";
@@ -61,8 +62,9 @@ export default async function UsersPage() {
             Click Edit to change a name or mobile number. Deactivating a user blocks their login. Their history stays in the records.
           </CardDescription>
         </CardHeader>
-        <CardContent className="overflow-x-auto">
+        <CardContent>
           {error && <p className="text-sm text-destructive">Could not load users: {error.message}</p>}
+          <TableScroll>
           <table className="w-full min-w-[640px] text-left text-sm">
             <thead className="border-b text-muted-foreground">
               <tr>
@@ -125,6 +127,7 @@ export default async function UsersPage() {
               })}
             </tbody>
           </table>
+          </TableScroll>
         </CardContent>
       </Card>
 

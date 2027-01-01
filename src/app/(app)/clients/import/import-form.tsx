@@ -1,5 +1,6 @@
 "use client";
 
+import { TableScroll } from "@/components/ui/table-scroll";
 import Link from "next/link";
 import { useActionState, useRef, useState, startTransition } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -128,7 +129,7 @@ export function ImportForm() {
             </button>
           </div>
 
-          <div className="overflow-x-auto rounded-lg border">
+          <TableScroll className="rounded-lg border">
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="border-b bg-muted/50 text-muted-foreground">
                 <tr>
@@ -179,7 +180,7 @@ export function ImportForm() {
                 )}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         </>
       )}
     </div>

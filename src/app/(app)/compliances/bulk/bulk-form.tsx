@@ -1,5 +1,6 @@
 "use client";
 
+import { TableScroll } from "@/components/ui/table-scroll";
 import { useActionState, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label, Select } from "@/components/ui/input";
@@ -153,7 +154,7 @@ export function BulkForm({
         </span>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border">
+      <TableScroll className="rounded-lg border">
         <table className="w-full min-w-[700px] text-left text-sm">
           <thead className="border-b bg-muted/50 text-muted-foreground">
             <tr>
@@ -208,7 +209,7 @@ export function BulkForm({
             )}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
 
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={pending || pickedCount === 0}>
