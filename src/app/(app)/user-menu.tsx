@@ -71,12 +71,12 @@ export function UserMenu({
           className={
             "absolute bottom-full z-40 mb-2 overflow-hidden rounded-2xl " +
             (narrow ? "left-0 w-60 " : "inset-x-0 ") +
-            "bg-[#161c33] p-1.5 shadow-2xl shadow-black/40 ring-1 ring-white/10"
+            "bg-brand-dark p-1.5 shadow-2xl shadow-black/40 ring-1 ring-white/10"
           }
         >
           {links.length > 0 && (
             <>
-              <p className="px-3 pb-1 pt-2 text-[0.66rem] font-semibold uppercase tracking-[0.14em] text-slate-500">
+              <p className="px-3 pb-1 pt-2 text-[0.66rem] font-semibold uppercase tracking-[0.14em] text-white/60">
                 Settings
               </p>
               {links.map((l) => (
@@ -86,15 +86,15 @@ export function UserMenu({
                   className={
                     "flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors " +
                     (isActive(path, l.href)
-                      ? "bg-indigo-500/20 font-semibold text-white"
-                      : "text-slate-300 hover:bg-white/[0.07] hover:text-white")
+                      ? "bg-white/[0.13] font-semibold text-white"
+                      : "text-white/80 hover:bg-white/[0.07] hover:text-white")
                   }
                 >
-                  <span className={isActive(path, l.href) ? "text-indigo-300" : "text-slate-500"}>{ICONS[l.href]}</span>
+                  <span className={isActive(path, l.href) ? "text-brand-green" : "text-white/60"}>{ICONS[l.href]}</span>
                   {l.label}
                 </Link>
               ))}
-              <div className="my-1.5 border-t border-white/10" />
+              <div className="my-1.5 h-px bg-white/15" />
             </>
           )}
           <form action="/auth/signout" method="post">
@@ -128,9 +128,9 @@ export function UserMenu({
           <>
             <span className="min-w-0 flex-1 leading-tight">
               <span className="block truncate text-sm font-medium text-white">{userName}</span>
-              <span className="block truncate text-xs text-slate-400">{roleLabel}</span>
+              <span className="block truncate text-xs text-white/65">{roleLabel}</span>
             </span>
-            <span className="text-slate-400" title={links.length > 0 ? "Settings" : "Sign out"}>
+            <span className="text-white/65" title={links.length > 0 ? "Settings" : "Sign out"}>
               {links.length > 0 ? <IconGear /> : <IconLogout />}
             </span>
           </>

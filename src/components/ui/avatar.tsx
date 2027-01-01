@@ -8,7 +8,7 @@ const TONES = [
   "bg-amber-100 text-amber-800",
   "bg-rose-100 text-rose-700",
   "bg-violet-100 text-violet-700",
-  "bg-teal-100 text-teal-700",
+  "bg-lime-100 text-lime-800",
   "bg-orange-100 text-orange-700",
 ];
 

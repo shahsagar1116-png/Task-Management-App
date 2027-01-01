@@ -8,6 +8,7 @@ import { MobileNav } from "./mobile-nav";
 import { UserMenu } from "./user-menu";
 import { SidebarFrame, SidebarToggle } from "./sidebar";
 import { SIDEBAR_COOKIE } from "@/lib/sidebar";
+import { BrandBadge, BrandLockup } from "@/components/ui/brand";
 import { Avatar } from "@/components/ui/avatar";
 import {
   IconBell,
@@ -23,18 +24,6 @@ import {
   IconTemplate,
   IconUsers,
 } from "@/components/ui/icons";
-
-/** "Sagar B Shah & Associates" -> "SBS" for the little badge next to the name. */
-function initials(text: string, max = 3) {
-  return (
-    text
-      .split(/\s+/)
-      .filter((w) => /^[A-Za-z]/.test(w))
-      .map((w) => w[0]!.toUpperCase())
-      .slice(0, max)
-      .join("") || "TM"
-  );
-}
 
 /** "2026-12-09" -> "Wednesday, 9 December 2026" */
 function longDate(iso: string) {
@@ -87,29 +76,22 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <SidebarFrame initialCollapsed={collapsed}>
       {/* Left menu on desktop; the round button on its edge makes it narrow (icons only) */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[13rem] flex-col bg-[#0d1224] text-slate-300 transition-[width] duration-200 group-data-[sidebar=closed]/sb:w-[4.5rem] lg:flex">
-        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-          <div className="absolute -left-20 -top-24 h-64 w-64 rounded-full bg-indigo-600/25 blur-3xl" />
-          <div className="absolute -bottom-24 -right-16 h-64 w-64 rounded-full bg-violet-600/15 blur-3xl" />
-        </div>
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[13rem] flex-col bg-brand text-white/80 transition-[width] duration-200 group-data-[sidebar=closed]/sb:w-[4.5rem] lg:flex">
         <SidebarToggle />
         <Link
           href="/dashboard"
           title={brand}
-          className="relative flex items-center gap-2.5 overflow-hidden px-4 pb-5 pt-6 group-data-[sidebar=closed]/sb:px-4"
+          className="relative block overflow-hidden px-5 pb-6 pt-6 group-data-[sidebar=closed]/sb:px-4"
         >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-400 via-indigo-500 to-violet-600 text-xs font-bold tracking-wide text-white shadow-lg shadow-indigo-900/50 ring-1 ring-white/20">
-            {initials(brand)}
+          <span className="group-data-[sidebar=closed]/sb:hidden">
+            <BrandLockup name={brand} />
           </span>
-          <span className="min-w-0 leading-tight group-data-[sidebar=closed]/sb:hidden">
-            <span className="block text-sm font-semibold text-white">{brand}</span>
-            <span className="block whitespace-nowrap text-[0.7rem] text-slate-400">Compliance workspace</span>
-          </span>
+          <BrandBadge name={brand} className="hidden bg-white/10 ring-1 ring-white/20 group-data-[sidebar=closed]/sb:flex" />
         </Link>
         <nav className="relative flex flex-1 flex-col gap-7 overflow-y-auto overflow-x-hidden px-3 py-1">
           {groups.slice(0, 1).map((g) => (
             <div key={g.title} className="flex flex-col gap-1">
-              <p className="px-3 pb-1 text-[0.66rem] font-semibold uppercase tracking-[0.14em] text-slate-500 group-data-[sidebar=closed]/sb:hidden">
+              <p className="px-3 pb-1 text-[0.66rem] font-semibold uppercase tracking-[0.14em] text-white/60 group-data-[sidebar=closed]/sb:hidden">
                 {g.title}
               </p>
               {g.links.map((l) => (
@@ -129,10 +111,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/75 backdrop-blur-xl">
         <div className="flex h-14 items-center gap-3 px-4 lg:h-16 lg:px-8">
           <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5 lg:hidden">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-[0.65rem] font-bold text-white shadow-sm">
-              {initials(brand)}
-            </span>
-            <span className="truncate text-sm font-semibold">{brand}</span>
+            <BrandBadge name={brand} className="h-8 w-8 gap-[2px] rounded-lg text-[0.62rem]" />
+            <span className="truncate font-heading text-sm font-bold text-brand">{brand}</span>
           </Link>
           <p className="hidden text-sm text-slate-500 lg:block">{longDate(todayIst())}</p>
           <div className="ml-auto flex items-center gap-1.5 text-sm">

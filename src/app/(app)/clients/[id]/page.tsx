@@ -78,7 +78,7 @@ export default async function ClientPage({
         ← Clients
       </Link>
       <section className="relative overflow-hidden rounded-3xl border border-slate-200/70 bg-card p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)] sm:p-6">
-        <div aria-hidden className="absolute inset-x-0 top-0 h-14 bg-gradient-to-r from-indigo-100/70 via-violet-100/60 to-sky-100/70" />
+        <div aria-hidden className="absolute inset-x-0 top-0 h-14 bg-gradient-to-r from-indigo-100 to-indigo-50/60" />
         <div className="relative flex flex-wrap items-end gap-4 pt-3">
         <div className="flex w-full min-w-0 items-end gap-4 sm:w-auto sm:flex-1">
           <Avatar name={c.name} size="xl" square className="h-16 w-16 text-xl shadow-md ring-4" />

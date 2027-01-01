@@ -212,9 +212,9 @@ export default async function DashboardPage({
   return (
     <div className="flex flex-col gap-6">
       {/* Welcome banner */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-700 px-6 py-7 text-white shadow-[0_20px_50px_-20px_rgba(79,70,229,0.6)] sm:px-8 sm:py-8">
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand to-brand-dark px-6 py-7 text-white shadow-[0_20px_50px_-20px_rgba(10,77,95,0.6)] sm:px-8 sm:py-8">
         <div aria-hidden className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/10 blur-2xl" />
-        <div aria-hidden className="absolute -bottom-24 right-40 h-56 w-56 rounded-full bg-fuchsia-400/20 blur-3xl" />
+        <div aria-hidden className="absolute -bottom-24 right-40 h-56 w-56 rounded-full bg-brand-green/20 blur-3xl" />
         <svg aria-hidden className="absolute right-0 top-0 h-full w-1/2 opacity-[0.07]" viewBox="0 0 200 100" preserveAspectRatio="none">
           <defs>
             <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse">
@@ -263,7 +263,7 @@ export default async function DashboardPage({
           <Link
             key={c.label}
             href={c.href}
-            className="group flex flex-col rounded-2xl border border-slate-200/70 bg-card p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)] transition-all hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-[0_18px_40px_-20px_rgba(79,70,229,0.35)] sm:p-5"
+            className="group flex flex-col rounded-2xl border border-slate-200/70 bg-card p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)] transition-all hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-[0_18px_40px_-20px_rgba(10,77,95,0.35)] sm:p-5"
           >
             <span className={cn("flex h-9 w-9 items-center justify-center rounded-xl ring-1 ring-inset sm:h-10 sm:w-10", c.tile)}>{c.icon}</span>
             <span className={cn("mt-3 text-2xl font-bold tracking-tight text-slate-900 tabular-nums sm:mt-4 sm:text-3xl", c.value > 0 && c.tone)}>

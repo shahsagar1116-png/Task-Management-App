@@ -1,22 +1,44 @@
 @import "tailwindcss";
 
 /*
- * Look and feel. One accent colour (indigo), a soft grey page, white cards.
- * Change the colours here and every screen follows.
+ * Look and feel, from the firm's brand sheet: blue #0a4d5f, green #73c344, white,
+ * Montserrat. Soft grey page, white cards. Green is only for small accents on
+ * brand blue: it is too light to read on white, and there it would look like "done".
+ * Change the colours here and every screen follows (emails: src/lib/morning.ts).
  */
 :root {
   --background: #ffffff;
   --foreground: #111827;
   --card: #ffffff;
-  --page: #f4f5fa;
-  --muted: #f1f3f8;
+  --page: #f3f6f8;
+  --muted: #eff4f6;
   --muted-foreground: #6b7280;
-  --border: #e6e8ef;
-  --input: #d5d9e3;
-  --ring: #6366f1;
-  --primary: #4f46e5;
+  --border: #e2e9ec;
+  --input: #d0dade;
+  --ring: #26788e;
+  --primary: #0a4d5f;
   --primary-foreground: #ffffff;
   --destructive: #dc2626;
+}
+
+/*
+ * The accent shades. The screens say "indigo-50" ... "indigo-900" for the accent;
+ * here those names are given shades of the brand blue (600 is the brand blue itself).
+ */
+@theme {
+  --color-brand: #0a4d5f;
+  --color-brand-dark: #073a48;
+  --color-brand-green: #73c344;
+  --color-indigo-50: #edf6f8;
+  --color-indigo-100: #d5e9ee;
+  --color-indigo-200: #aed3dc;
+  --color-indigo-300: #7cb6c4;
+  --color-indigo-400: #4a94a7;
+  --color-indigo-500: #26788e;
+  --color-indigo-600: #0a4d5f;
+  --color-indigo-700: #083f4e;
+  --color-indigo-800: #06323e;
+  --color-indigo-900: #04262f;
 }
 
 @theme inline {
@@ -32,6 +54,7 @@
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-destructive: var(--destructive);
+  --font-heading: var(--font-montserrat), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 }
 
@@ -41,8 +64,8 @@
 
 body {
   background:
-    radial-gradient(1200px 400px at 85% -120px, rgba(99, 102, 241, 0.09), transparent 70%),
-    radial-gradient(900px 300px at 10% -150px, rgba(56, 189, 248, 0.07), transparent 70%),
+    radial-gradient(1200px 400px at 85% -120px, rgba(10, 77, 95, 0.08), transparent 70%),
+    radial-gradient(900px 300px at 10% -150px, rgba(115, 195, 68, 0.06), transparent 70%),
     var(--page);
   background-attachment: fixed;
   color: var(--foreground);
@@ -51,6 +74,10 @@ body {
 }
 
 @layer base {
+  h1,
+  h2 {
+    font-family: var(--font-heading);
+  }
   h1 {
     letter-spacing: -0.02em;
   }
@@ -65,13 +92,13 @@ body {
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--muted-foreground);
-    background: #f8f9fc;
+    background: #f6f9fa;
   }
   tbody tr {
     transition: background-color 120ms;
   }
   tbody tr:hover {
-    background: #f8f9fd;
+    background: #f5f9fb;
   }
 
   details > summary {
@@ -84,6 +111,6 @@ body {
   }
 
   ::selection {
-    background: #e0e7ff;
+    background: #d5e9ee;
   }
 }

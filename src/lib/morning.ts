@@ -74,20 +74,21 @@ function taskLine(t: DigestTask, today: string, assignee?: string): string {
 // well on a phone (Gmail app) as well as Outlook and Gmail on the desktop.
 
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+/** The firm's brand colours, same as src/app/globals.css. */
 const C = {
-  page: "#f4f5fa",
+  page: "#f3f6f8",
   card: "#ffffff",
-  border: "#e6e8ef",
+  border: "#e2e9ec",
   text: "#111827",
   sub: "#4b5563",
   muted: "#6b7280",
-  primary: "#4f46e5",
+  primary: "#0a4d5f",
 };
 /** Colours per tone: soft background, strong text/accent. */
 const TONE = {
   red: { bg: "#fff1f2", fg: "#e11d48" },
   amber: { bg: "#fffbeb", fg: "#b45309" },
-  indigo: { bg: "#eef2ff", fg: "#4f46e5" },
+  indigo: { bg: "#edf6f8", fg: "#0a4d5f" },
   violet: { bg: "#f5f3ff", fg: "#6d28d9" },
   sky: { bg: "#f0f9ff", fg: "#0369a1" },
   green: { bg: "#ecfdf5", fg: "#047857" },
@@ -208,10 +209,10 @@ function layout(o: { preheader: string; greeting: string; intro: string; today: 
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${esc(o.preheader)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${C.page}"><tr><td align="center" style="padding:16px 8px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:${C.card};border:1px solid ${C.border};border-radius:14px;overflow:hidden">
-<tr><td bgcolor="${C.primary}" style="background:${C.primary};background-image:linear-gradient(135deg,#4f46e5,#6366f1);padding:22px 24px;font-family:${FONT}">
-<div style="font-size:12px;line-height:16px;letter-spacing:0.06em;text-transform:uppercase;color:#c7d2fe;font-weight:600">${esc(o.firmName)}</div>
+<tr><td bgcolor="${C.primary}" style="background:${C.primary};background-image:linear-gradient(135deg,#0a4d5f,#073a48);padding:22px 24px;border-bottom:4px solid #73c344;font-family:${FONT}">
+<div style="font-size:12px;line-height:16px;letter-spacing:0.06em;text-transform:uppercase;color:#8fd366;font-weight:600">${esc(o.firmName)}</div>
 <div style="font-size:22px;line-height:28px;color:#ffffff;font-weight:700;padding-top:6px">${esc(o.greeting)}</div>
-<div style="font-size:14px;line-height:20px;color:#e0e7ff;padding-top:2px">${weekday(o.today)}, ${ddmmyyyy(o.today)}</div>
+<div style="font-size:14px;line-height:20px;color:#d5e9ee;padding-top:2px">${weekday(o.today)}, ${ddmmyyyy(o.today)}</div>
 </td></tr>
 <tr><td style="padding:18px 24px 0;font-family:${FONT};font-size:15px;line-height:22px;color:${C.sub}">${o.intro}</td></tr>
 ${o.body}
