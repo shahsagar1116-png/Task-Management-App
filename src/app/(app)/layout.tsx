@@ -48,9 +48,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       title: "Workspace",
       links: [
         { href: "/dashboard", label: "Dashboard", icon: <IconDashboard />, show: true },
+        { href: "/clients", label: "Clients", icon: <IconClients />, show: true },
         { href: "/tasks", label: isManager ? "Tasks" : "My tasks", icon: <IconTasks />, show: true },
         { href: "/calendar", label: "Calendar", icon: <IconCalendarDays />, show: true },
-        { href: "/clients", label: "Clients", icon: <IconClients />, show: true },
       ],
     },
     {

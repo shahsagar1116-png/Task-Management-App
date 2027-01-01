@@ -220,8 +220,8 @@ export default async function ClientsPage({
       {(() => {
         const table = (
       <Card className="hidden sm:block">
-        <CardContent className="p-0">
-          <TableScroll>
+        <CardContent className="p-0 sm:p-0">
+          <TableScroll tall className="rounded-2xl">
           <table className="w-full min-w-[900px] text-left text-sm">
             <thead className="border-b bg-muted/50 text-muted-foreground">
               <tr>

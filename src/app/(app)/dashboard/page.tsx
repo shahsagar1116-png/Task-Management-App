@@ -647,7 +647,7 @@ export default async function DashboardPage({
                 </p>
               ) : (
                 grid && (
-                  <TableScroll>
+                  <TableScroll tall>
                     <table className="w-full border-collapse text-xs">
                       <thead>
                         <tr>

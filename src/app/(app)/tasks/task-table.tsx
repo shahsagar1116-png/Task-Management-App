@@ -355,7 +355,7 @@ export function TaskTable({
           <ColumnPicker columns={columns} onChange={changeColumns} />
         </div>
         {/* Scrolls inside its own box, so the headings, the Task column and the sideways scroll bar stay in view. */}
-        <TableScroll className="max-h-[max(24rem,calc(100dvh-11.5rem))] rounded-2xl border border-slate-200/70 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)]">
+        <TableScroll tall className="rounded-2xl border border-slate-200/70 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)]">
           <table
             className="w-full table-fixed border-separate border-spacing-0 text-left text-sm"
             style={{ minWidth: 40 + shown.reduce((sum, c) => sum + c.width, 0) }}

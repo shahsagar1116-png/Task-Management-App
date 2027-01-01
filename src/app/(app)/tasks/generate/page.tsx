@@ -95,7 +95,7 @@ export default async function GenerateTasksPage({ searchParams }: { searchParams
             </p>
           ) : (
             <>
-              <TableScroll>
+              <TableScroll tall>
                 <table className="w-full text-sm">
                   <thead className="border-b text-left text-muted-foreground">
                     <tr>
