@@ -129,7 +129,7 @@ export function ImportForm() {
             </button>
           </div>
 
-          <TableScroll className="rounded-lg border">
+          <TableScroll tall className="rounded-lg border">
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="border-b bg-muted/50 text-muted-foreground">
                 <tr>

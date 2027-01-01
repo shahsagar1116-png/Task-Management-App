@@ -63,7 +63,7 @@ export function BulkTagForm({ firmTags, children }: { firmTags: string[]; childr
       {state.done && <Alert tone="success">{state.done}</Alert>}
       {children}
       {count > 0 && (
-        <div className="sticky bottom-3 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-indigo-200 bg-white/95 p-3 shadow-lg backdrop-blur">
+        <div className="sticky bottom-20 z-10 lg:bottom-5 flex flex-wrap items-center gap-2 rounded-xl border border-indigo-200 bg-white/95 p-3 shadow-lg backdrop-blur">
           <span className="text-sm font-medium text-slate-800">
             {count} client{count === 1 ? "" : "s"} ticked
           </span>

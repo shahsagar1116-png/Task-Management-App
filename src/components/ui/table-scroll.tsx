@@ -4,14 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * Holds a table that can be wider than the screen; use it for every table. With
- * a height limit in `className` the table also scrolls up and down inside its
- * own box. The sideways scroll bar is
+ * Holds a table that can be wider than the screen; use it for every table. `tall`
+ * is for long lists: the table also scrolls up and down inside its own box, with
+ * its headings staying in view. The sideways scroll bar is
  * a separate one that stays at the bottom of the screen for as long as the
  * table is in view, so nobody has to go to the end of the list to find it. It
  * is not there when every column fits, nor on touch screens, which swipe.
  */
-export function TableScroll({ className, children }: { className?: string; children: React.ReactNode }) {
+export function TableScroll({ tall, className, children }: { tall?: boolean; className?: string; children: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ content: 0, gutter: 0 });
@@ -36,7 +36,7 @@ export function TableScroll({ className, children }: { className?: string; child
       <div
         ref={box}
         onScroll={() => follow(box.current, bar.current)}
-        className={cn("table-box overflow-auto", className)}
+        className={cn("table-box overflow-auto", tall && "table-tall max-h-[max(24rem,calc(100dvh-11.5rem))]", className)}
       >
         {children}
       </div>

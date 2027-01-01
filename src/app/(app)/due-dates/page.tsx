@@ -170,8 +170,8 @@ export default async function DueDatesPage({ searchParams }: { searchParams: Pro
       {error && <p className="text-sm text-destructive">Could not load due dates: {error.message}</p>}
 
       <Card>
-        <CardContent className="p-0">
-          <TableScroll>
+        <CardContent className="p-0 sm:p-0">
+          <TableScroll tall className="rounded-2xl">
           <table className="w-full min-w-[820px] text-left text-sm">
             <thead className="border-b bg-muted/50 text-muted-foreground">
               <tr>
