@@ -1,5 +1,6 @@
 import Form from "next/form";
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { FilterBar } from "@/components/ui/filter-bar";
 import { provisionalSession, requireSession, can } from "@/lib/session";
 import { fyStartYear, periodsForFy, todayIst } from "@/lib/compliance";
@@ -9,6 +10,19 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
+import {
+  DEFAULT_TASK_SORT,
+  TASK_COLUMNS,
+  TASK_COLUMNS_COOKIE,
+  columnLabel,
+  columnsFromCookie,
+  isDescending,
+  nextTaskSort,
+  sortColumn,
+  sortDirectionText,
+  type TaskColumn,
+  type TaskSort,
+} from "@/lib/task-columns";
 import { canReview } from "@/lib/reviewers";
 import {
   BOARD_LIMIT,
@@ -38,10 +52,15 @@ export default async function TasksPage({
   // from the address as if every option were allowed; if the person's real
   // permissions change the filters (rare), it is fetched again.
   const paramsP = searchParams;
+  // The person's column set-up. Which documents came in is only read when
+  // that column is shown.
+  const columns = columnsFromCookie((await cookies()).get(TASK_COLUMNS_COOKIE)?.value);
+  const findOptions = (f: TaskFilters) =>
+    f.view === "board" ? { limit: BOARD_LIMIT } : { docs: columns.some((c) => c.key === "documents" && c.shown) };
   const firstP = Promise.all([provisionalSession(), paramsP]).then(([p, params]) => {
     if (!p) return null;
     const f = parseFilters(params, p);
-    return findTasks(f, f.view === "board" ? { limit: BOARD_LIMIT } : {}).then((res) => ({ f, res }));
+    return findTasks(f, findOptions(f)).then((res) => ({ f, res }));
   });
   const [session, params, lists, first] = await Promise.all([
     requireSession(),
@@ -55,7 +74,7 @@ export default async function TasksPage({
   const { tasks, count, error } =
     first && sameResult(first, f)
       ? first.res
-      : await findTasks(f, f.view === "board" ? { limit: BOARD_LIMIT } : {});
+      : await findTasks(f, findOptions(f));
   const { users, clients, tags, types } = lists;
   const userName = new Map(users.map((u) => [u.id, u.name]));
   // Period choices: last, this and next financial year, in the same format as tasks.
@@ -75,6 +94,16 @@ export default async function TasksPage({
     id: t.id,
     title: t.title,
     client: t.clients ? t.clients.name : "",
+    code: t.clients?.client_code ?? "",
+    tags: t.clients?.tags ?? [],
+    compliance: t.compliance_types?.name ?? "",
+    gstin: t.gstin ?? "",
+    docs: t.task_documents ? { total: t.task_documents.length, received: t.task_documents.filter((d) => d.received).length } : null,
+    followUp: t.next_follow_up_on,
+    completed: t.completed_on,
+    remarks: t.remarks ?? "",
+    source: t.source,
+    created: t.created_at,
     clientId: t.client_id,
     period: t.period_label ?? "",
     status: t.status,
@@ -129,6 +158,12 @@ export default async function TasksPage({
     ...(f.period ? [{ label: `Period: ${f.period}`, remove: { period: "" } }] : []),
     ...(f.deleted ? [{ label: "Archived shown", remove: { deleted: false } }] : []),
   ];
+
+  const sortHrefs = Object.fromEntries(
+    TASK_COLUMNS.map((c) => [c.key, taskListUrl(f, { sort: nextTaskSort(f.sort, c.key), page: 1 })]),
+  ) as Record<TaskColumn, string>;
+  const sortText = (s: TaskSort) => `${columnLabel(sortColumn(s))}, ${sortDirectionText(s)}`;
+  const cleared = taskListUrl({ ...f, q: "", status: "open", staff: "", client: "", tag: "", compliance: "", period: "", due: "", deleted: false, page: 1 });
 
   return (
     <div className="flex flex-col gap-4">
@@ -202,7 +237,7 @@ export default async function TasksPage({
               end={
                 <>
                   {(hasFilters(f) || f.q) && (
-                    <Link href={f.view === "board" ? "/tasks?view=board" : "/tasks"} className={buttonVariants({ variant: "ghost" })}>
+                    <Link href={cleared} className={buttonVariants({ variant: "ghost" })}>
                       Clear
                     </Link>
                   )}
@@ -310,6 +345,16 @@ export default async function TasksPage({
                     ))}
                   </Select>
                 </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="sort">Sort by</Label>
+                  <Select id="sort" name="sort" defaultValue={f.sort}>
+                    {TASK_COLUMNS.flatMap((c) => [c.key, `-${c.key}`] as TaskSort[]).map((s) => (
+                      <option key={s} value={s}>
+                        {sortText(s)}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
                 {can(session, "tasks_archive") && (
                   <label className="flex items-end gap-2 pb-2 text-sm">
                     <input type="checkbox" name="deleted" value="1" defaultChecked={f.deleted} />
@@ -322,9 +367,22 @@ export default async function TasksPage({
                 </div>
               }
             />
-            {activeFilters.length > 0 && (
+            {(activeFilters.length > 0 || f.sort !== DEFAULT_TASK_SORT) && (
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="text-muted-foreground">Filtered by:</span>
+                {f.sort !== DEFAULT_TASK_SORT && (
+                  <>
+                    <span className="text-muted-foreground">Sorted by:</span>
+                    <Link
+                      href={taskListUrl(f, { sort: DEFAULT_TASK_SORT, page: 1 })}
+                      title="Back to sorting by due date"
+                      className="mr-2 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 font-medium text-slate-700 ring-1 ring-inset ring-slate-200 hover:bg-slate-200"
+                    >
+                      {sortText(f.sort)}
+                      <span aria-hidden className="text-slate-400">×</span>
+                    </Link>
+                  </>
+                )}
+                {activeFilters.length > 0 && <span className="text-muted-foreground">Filtered by:</span>}
                 {activeFilters.map((a) => (
                   <Link
                     key={a.label}
@@ -359,6 +417,9 @@ export default async function TasksPage({
         <TaskTable
           rows={rows}
           today={today}
+          sorted={{ column: sortColumn(f.sort), descending: isDescending(f.sort) }}
+          sortHrefs={sortHrefs}
+          initialColumns={columns}
           canAssign={can(session, "tasks_assign")}
           canClose={can(session, "tasks_close")}
           canMap={can(session, "compliance_mapping")}
