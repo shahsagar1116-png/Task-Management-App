@@ -23,15 +23,15 @@ export function NavLink({
   const active = path === href || path.startsWith(href + "/");
   const cls = dark
     ? active
-      ? "bg-gradient-to-r from-indigo-500/25 to-indigo-500/5 font-semibold text-white ring-1 ring-inset ring-indigo-400/25"
-      : "font-medium text-slate-400 hover:bg-white/[0.06] hover:text-white"
+      ? "bg-white/[0.13] font-semibold text-white"
+      : "font-medium text-white/75 hover:bg-white/[0.07] hover:text-white"
     : active
       ? "bg-indigo-50 font-semibold text-indigo-700"
       : "font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900";
   const iconCls = dark
     ? active
-      ? "text-indigo-300"
-      : "text-slate-500 group-hover:text-slate-300"
+      ? "text-brand-green"
+      : "text-white/60 group-hover:text-white/90"
     : active
       ? "text-indigo-600"
       : "text-slate-400 group-hover:text-slate-600";
@@ -47,7 +47,7 @@ export function NavLink({
         cls
       }
     >
-      {dark && active && <span aria-hidden className="absolute -left-3 top-2 bottom-2 w-1 rounded-r-full bg-indigo-400" />}
+      {dark && active && <span aria-hidden className="absolute -left-3 top-2 bottom-2 w-1 rounded-r-full bg-brand-green" />}
       {icon && <span className={iconCls}>{icon}</span>}
       {!narrow && <span className="whitespace-nowrap">{label}</span>}
       <Pending narrow={narrow} />

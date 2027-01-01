@@ -87,7 +87,7 @@ function Bar() {
       style={{ opacity: width > 0 ? 1 : 0, transition: "opacity 200ms" }}
     >
       <div
-        className="h-full bg-gradient-to-r from-indigo-500 to-violet-500 shadow-[0_0_8px_rgba(99,102,241,0.6)]"
+        className="h-full bg-gradient-to-r from-brand to-brand-green shadow-[0_0_8px_rgba(115,195,68,0.6)]"
         style={{ width: `${width}%`, transition: width === 0 ? "none" : "width 300ms ease-out" }}
       />
     </div>
