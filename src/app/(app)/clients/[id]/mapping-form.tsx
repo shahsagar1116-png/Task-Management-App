@@ -1,5 +1,6 @@
 "use client";
 
+import { TableScroll } from "@/components/ui/table-scroll";
 import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
@@ -74,7 +75,7 @@ export function MappingForm({
         created from the start period onwards (and stop after the end period, if one is set).
         {gstins.length > 1 && " For GST returns, tick the GSTINs it applies to: each GSTIN gets its own task."}
       </p>
-      <div className="overflow-x-auto">
+      <TableScroll>
         <table className="w-full min-w-[880px] text-left text-sm">
           <thead className="border-b text-muted-foreground">
             <tr>
@@ -100,7 +101,7 @@ export function MappingForm({
             ))}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
       {canChangeTasks && (
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" name="reviewer_tasks" defaultChecked className="mt-0.5" />

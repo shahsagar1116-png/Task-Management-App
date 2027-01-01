@@ -114,3 +114,45 @@ body {
     background: #d5e9ee;
   }
 }
+
+/* Tables (components/ui/table-scroll.tsx): the box's own sideways bar is hidden,
+   because .table-bar shows one that stays at the bottom of the screen, above the
+   bottom menu where there is one. Touch screens swipe the table instead. */
+.table-bar {
+  display: none;
+  bottom: calc(3.75rem + env(safe-area-inset-bottom));
+}
+@media (min-width: 1024px) {
+  .table-bar {
+    bottom: 0;
+  }
+}
+@media (any-pointer: fine) {
+  .table-bar {
+    display: block;
+  }
+  .table-box::-webkit-scrollbar {
+    width: 12px;
+  }
+  .table-box::-webkit-scrollbar:horizontal {
+    height: 0;
+  }
+  .table-bar::-webkit-scrollbar {
+    height: 14px;
+  }
+  .table-box::-webkit-scrollbar-track,
+  .table-bar::-webkit-scrollbar-track {
+    background: #e2e8f0;
+    border-radius: 8px;
+  }
+  .table-box::-webkit-scrollbar-thumb,
+  .table-bar::-webkit-scrollbar-thumb {
+    background: #94a3b8;
+    border: 2px solid #e2e8f0;
+    border-radius: 8px;
+  }
+  .table-box::-webkit-scrollbar-thumb:hover,
+  .table-bar::-webkit-scrollbar-thumb:hover {
+    background: #64748b;
+  }
+}

@@ -1,3 +1,4 @@
+import { TableScroll } from "@/components/ui/table-scroll";
 import Link from "next/link";
 import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -94,7 +95,7 @@ export default async function GenerateTasksPage({ searchParams }: { searchParams
             </p>
           ) : (
             <>
-              <div className="overflow-x-auto">
+              <TableScroll>
                 <table className="w-full text-sm">
                   <thead className="border-b text-left text-muted-foreground">
                     <tr>
@@ -115,7 +116,7 @@ export default async function GenerateTasksPage({ searchParams }: { searchParams
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableScroll>
               {count > tasks.length && (
                 <p className="text-sm text-muted-foreground">
                   The list shows the first {tasks.length}. All {count} will be created.

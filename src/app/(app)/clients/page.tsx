@@ -1,3 +1,4 @@
+import { TableScroll } from "@/components/ui/table-scroll";
 import Form from "next/form";
 import Link from "next/link";
 import { Avatar, Person } from "@/components/ui/avatar";
@@ -219,7 +220,8 @@ export default async function ClientsPage({
       {(() => {
         const table = (
       <Card className="hidden sm:block">
-        <CardContent className="overflow-x-auto p-0">
+        <CardContent className="p-0">
+          <TableScroll>
           <table className="w-full min-w-[900px] text-left text-sm">
             <thead className="border-b bg-muted/50 text-muted-foreground">
               <tr>
@@ -282,6 +284,7 @@ export default async function ClientsPage({
               )}
             </tbody>
           </table>
+          </TableScroll>
         </CardContent>
       </Card>
         );

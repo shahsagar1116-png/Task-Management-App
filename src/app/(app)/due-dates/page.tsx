@@ -1,3 +1,4 @@
+import { TableScroll } from "@/components/ui/table-scroll";
 import Form from "next/form";
 import Link from "next/link";
 import { MobileCollapse } from "@/components/ui/mobile-collapse";
@@ -169,7 +170,8 @@ export default async function DueDatesPage({ searchParams }: { searchParams: Pro
       {error && <p className="text-sm text-destructive">Could not load due dates: {error.message}</p>}
 
       <Card>
-        <CardContent className="overflow-x-auto p-0">
+        <CardContent className="p-0">
+          <TableScroll>
           <table className="w-full min-w-[820px] text-left text-sm">
             <thead className="border-b bg-muted/50 text-muted-foreground">
               <tr>
@@ -211,6 +213,7 @@ export default async function DueDatesPage({ searchParams }: { searchParams: Pro
               )}
             </tbody>
           </table>
+          </TableScroll>
         </CardContent>
       </Card>
     </div>

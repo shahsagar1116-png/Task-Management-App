@@ -1,3 +1,4 @@
+import { TableScroll } from "@/components/ui/table-scroll";
 import Link from "next/link";
 import { requireSession, can } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -75,7 +76,8 @@ export default async function CompliancesPage({
       {error && <p className="text-sm text-destructive">Could not load compliance types: {error}</p>}
 
       <Card>
-        <CardContent className="overflow-x-auto p-0">
+        <CardContent className="p-0">
+          <TableScroll>
           <table className="w-full min-w-[800px] text-left text-sm">
             <thead className="border-b bg-muted/50 text-muted-foreground">
               <tr>
@@ -130,6 +132,7 @@ export default async function CompliancesPage({
               )}
             </tbody>
           </table>
+          </TableScroll>
         </CardContent>
       </Card>
     </div>
