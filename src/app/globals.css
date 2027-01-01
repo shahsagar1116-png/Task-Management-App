@@ -114,3 +114,30 @@ body {
     background: #d5e9ee;
   }
 }
+
+/* Task list: its own sideways bar is hidden, because .table-bar shows one that
+   stays at the bottom of the screen (TableScroll in tasks/columns.tsx). */
+.table-box::-webkit-scrollbar {
+  width: 12px;
+}
+.table-box::-webkit-scrollbar:horizontal {
+  height: 0;
+}
+.table-bar::-webkit-scrollbar {
+  height: 14px;
+}
+.table-box::-webkit-scrollbar-track,
+.table-bar::-webkit-scrollbar-track {
+  background: #e2e8f0;
+  border-radius: 8px;
+}
+.table-box::-webkit-scrollbar-thumb,
+.table-bar::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border: 2px solid #e2e8f0;
+  border-radius: 8px;
+}
+.table-box::-webkit-scrollbar-thumb:hover,
+.table-bar::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}

@@ -14,7 +14,7 @@ import { Avatar, Person } from "@/components/ui/avatar";
 import { Tags } from "@/components/ui/tag";
 import { formatDate } from "@/lib/format";
 import type { ColumnSetting, TaskColumn } from "@/lib/task-columns";
-import { ColumnHeader, ColumnPicker, useColumns } from "./columns";
+import { ColumnHeader, ColumnPicker, TableScroll, useColumns } from "./columns";
 
 export type TableRow = {
   id: string;
@@ -354,7 +354,7 @@ export function TaskTable({
           <ColumnPicker columns={columns} onChange={changeColumns} />
         </div>
         {/* Scrolls inside its own box, so the headings, the Task column and the sideways scroll bar stay in view. */}
-        <div className="max-h-[max(24rem,calc(100dvh-7rem))] overflow-auto rounded-2xl border border-slate-200/70 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)]">
+        <TableScroll>
           <table
             className="w-full table-fixed border-separate border-spacing-0 text-left text-sm"
             style={{ minWidth: 40 + shown.reduce((sum, c) => sum + c.width, 0) }}
@@ -419,7 +419,7 @@ export function TaskTable({
             </tbody>
           </table>
           {rows.length === 0 && <p className="sticky left-0 px-4 py-8 text-center text-sm text-muted-foreground">{emptyText}</p>}
-        </div>
+        </TableScroll>
       </div>
     </div>
   );
