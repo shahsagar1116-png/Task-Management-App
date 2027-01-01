@@ -1,7 +1,8 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/supabase/fetch-all";
-import { todayIst } from "@/lib/compliance";
+import { parsePeriodLabel, todayIst } from "@/lib/compliance";
+import { DB_SORT, DEFAULT_TASK_SORT, isDescending, parseTaskSort, sortColumn, sortTasks, type TaskSort } from "@/lib/task-columns";
 import {
   CLOSED_STATUSES,
   OPEN_STATUSES,
@@ -33,6 +34,7 @@ export type TaskFilters = {
   due: "" | "overdue" | "week" | "soon" | "followup" | "done" | "review" | "stuck";
   deleted: boolean; // partner only: deleted tasks, to restore them
   view: "list" | "board";
+  sort: TaskSort; // column the list is sorted by, "-column" for the reverse
   page: number;
   me: string; // signed-in user (not part of the address)
   own: boolean; // no "See all tasks": only tasks assigned to me, except in "For my review"
@@ -58,11 +60,16 @@ export type TaskRow = {
   is_deleted: boolean;
   steps_total: number;
   steps_done: number;
-  clients: { name: string; client_code: string | null } | null;
+  remarks: string | null;
+  created_at: string;
+  clients: { name: string; client_code: string | null; tags: string[] | null } | null;
+  compliance_types: { name: string } | null;
+  /** Only when asked for (findTasks with docs). */
+  task_documents?: { received: boolean }[];
 };
 
 export const TASK_LIST_COLUMNS =
-  "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, assigned_to, reviewer_id, client_id, compliance_type_id, gstin, source, next_follow_up_on, status_changed_at, is_deleted, steps_total, steps_done, clients(name, client_code)";
+  "id, title, period_label, status, priority, due_date, completed_on, acknowledgement_no, assigned_to, reviewer_id, client_id, compliance_type_id, gstin, source, next_follow_up_on, status_changed_at, is_deleted, steps_total, steps_done, remarks, created_at, clients(name, client_code, tags), compliance_types(name)";
 
 export const PAGE_SIZE = 100;
 export const DUE_FILTERS = ["overdue", "week", "soon", "followup", "done", "review", "stuck"] as const;
@@ -88,6 +95,7 @@ export function parseFilters(params: Params, session: Session): TaskFilters {
     due: (DUE_FILTERS as readonly string[]).includes(due) ? (due as TaskFilters["due"]) : "",
     deleted: one(params.deleted) === "1" && can(session, "tasks_archive"),
     view: one(params.view) === "board" ? "board" : "list",
+    sort: parseTaskSort(one(params.sort)),
     page: Math.max(1, Number.parseInt(one(params.page), 10) || 1),
     me: session.user.id,
     own: !can(session, "tasks_all"),
@@ -108,6 +116,7 @@ export function taskListUrl(f: TaskFilters, changes: Partial<TaskFilters> = {}, 
   if (m.due) p.set("due", m.due);
   if (m.deleted) p.set("deleted", "1");
   if (m.view !== "list") p.set("view", m.view);
+  if (m.sort !== DEFAULT_TASK_SORT) p.set("sort", m.sort);
   if (m.page > 1) p.set("page", String(m.page));
   const qs = p.toString();
   return qs ? `${path}?${qs}` : path;
@@ -148,14 +157,54 @@ export function sameResult(first: { f: TaskFilters; res: { tasks: TaskRow[]; cou
   return !error && count === tasks.length && tasks.every((t) => t.assigned_to === f.me);
 }
 
-/** Tasks matching the filters. Row Level Security limits staff to their own tasks and those they review. */
-export async function findTasks(f: TaskFilters, opts: { all?: boolean; limit?: number } = {}) {
+/**
+ * Tasks matching the filters, in the chosen order. Row Level Security limits
+ * staff to their own tasks and those they review. `docs` also reads which
+ * documents have come in.
+ */
+export async function findTasks(f: TaskFilters, opts: { all?: boolean; limit?: number; docs?: boolean } = {}) {
   const supabase = await createClient();
   const today = todayIst();
+  const column = sortColumn(f.sort);
+  const dbSort = DB_SORT[column];
+  // Reading documents inside the task request makes the database check them for
+  // every matching task before it can sort (4 s for 5,600 tasks), unless the
+  // order is the indexed due date. Otherwise they are read after, for the
+  // tasks that need them, 150 tasks to a request.
+  const wantDocs = opts.docs || column === "documents";
+  const docsInside = wantDocs && f.sort === "due" && !f.tag && !opts.all;
+  const withDocs = async (tasks: TaskRow[]) => {
+    if (!wantDocs || docsInside || !tasks.length) return tasks;
+    const parts: string[][] = [];
+    for (let i = 0; i < tasks.length; i += 150) parts.push(tasks.slice(i, i + 150).map((t) => t.id));
+    const byTask = new Map<string, { received: boolean }[]>();
+    for (let i = 0; i < parts.length; i += 8) {
+      const found = await Promise.all(
+        parts.slice(i, i + 8).map((ids) =>
+          fetchAll<{ task_id: string; received: boolean }>(() =>
+            supabase
+              .from("task_documents")
+              .select("task_id, received")
+              .eq("is_deleted", false)
+              .in("task_id", ids)
+              .order("id")
+              .returns<{ task_id: string; received: boolean }[]>(),
+          ),
+        ),
+      );
+      if (found.some((r) => r.error)) return tasks; // the list still shows, without this column
+      for (const d of found.flatMap((r) => r.data)) byTask.set(d.task_id, [...(byTask.get(d.task_id) ?? []), d]);
+    }
+    return tasks.map((t) => ({ ...t, task_documents: byTask.get(t.id) ?? [] }));
+  };
   const build = () => {
     // With a tag, only tasks of clients that carry it (an inner join on the client).
-    const columns = f.tag ? TASK_LIST_COLUMNS.replace("clients(", "clients!inner(") : TASK_LIST_COLUMNS;
+    let columns = f.tag ? TASK_LIST_COLUMNS.replace("clients(", "clients!inner(") : TASK_LIST_COLUMNS;
+    if (docsInside) columns += ", task_documents(received)";
+    if (column === "assignee" || column === "reviewer")
+      columns += `, ${column}:users!tasks_${column === "assignee" ? "assigned_to" : "reviewer_id"}_fkey(name)`;
     let q = supabase.from("tasks").select(columns, { count: "exact" }).eq("is_deleted", f.deleted);
+    if (docsInside) q = q.eq("task_documents.is_deleted", false);
     if (f.tag) q = q.filter("clients.tags", "cs", tagLiteral(f.tag));
     // These pick their own status, so the status box is ignored.
     const ownStatus = f.due === "followup" || f.due === "done" || f.due === "review" || f.due === "stuck";
@@ -191,24 +240,36 @@ export async function findTasks(f: TaskFilters, opts: { all?: boolean; limit?: n
         q = q.or(`and(${title}),gstin.ilike.*${words.join("")}*`);
       }
     }
-    return q.order("due_date", { ascending: true, nullsFirst: false }).order("title").order("id");
+    // Blanks last in both directions; then by due date, title.
+    if (dbSort) q = q.order(dbSort, { ascending: !isDescending(f.sort), nullsFirst: false });
+    if (column !== "due") q = q.order("due_date", { ascending: true, nullsFirst: false });
+    if (column !== "task") q = q.order("title");
+    return q.order("id");
   };
-
-  if (opts.all) {
-    const out: TaskRow[] = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await build().range(from, from + 999).returns<TaskRow[]>();
-      if (error) return { tasks: out, count: out.length, error: error.message };
-      out.push(...(data ?? []));
-      if (!data || data.length < 1000) break;
-    }
-    return { tasks: out, count: out.length, error: null };
-  }
 
   const size = opts.limit ?? PAGE_SIZE;
   const from = opts.limit ? 0 : (f.page - 1) * PAGE_SIZE;
+
+  if (opts.all || !dbSort) {
+    // Everything that matches: for Excel, or to sort by something the database
+    // cannot. The first 1,000 also give the count, the rest come together.
+    const read = (at: number) => build().range(at, at + 999).returns<TaskRow[]>();
+    const first = await read(0);
+    const count = first.count ?? 0;
+    const starts = Array.from({ length: Math.max(0, Math.ceil(count / 1000) - 1) }, (_, i) => (i + 1) * 1000);
+    const parts = [first, ...(await Promise.all(starts.map(read)))];
+    const failed = parts.find((p) => p.error);
+    let out = parts.flatMap((p) => p.data ?? []);
+    if (failed?.error) return { tasks: out, count: out.length, error: failed.error.message };
+    if (opts.all || column === "documents") out = await withDocs(out);
+    if (!dbSort) out = sortTasks(out, f.sort, (label) => parsePeriodLabel(label)?.start ?? null);
+    if (opts.all) return { tasks: out, count: out.length, error: null };
+    const page = out.slice(from, from + size);
+    return { tasks: column === "documents" ? page : await withDocs(page), count, error: null };
+  }
+
   const { data, count, error } = await build().range(from, from + size - 1).returns<TaskRow[]>();
-  return { tasks: data ?? [], count: count ?? 0, error: error?.message ?? null };
+  return { tasks: await withDocs(data ?? []), count: count ?? 0, error: error?.message ?? null };
 }
 
 /** Active, not deleted clients for pick lists. */

@@ -1,21 +1,37 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
-import { TASK_STATUSES, TASK_STATUS_LABELS, type Priority, type TaskStatus } from "@/lib/tasks";
+import { TASK_STATUSES, TASK_STATUS_LABELS, dayCount, isClosed, type Priority, type TaskStatus } from "@/lib/tasks";
 import { bulkUpdate, type BulkState } from "./actions";
 import { DueDate, PriorityBadge, StageAge, StatusBadge, StepsProgress } from "./ui";
 import { Avatar, Person } from "@/components/ui/avatar";
+import { Tags } from "@/components/ui/tag";
+import { formatDate } from "@/lib/format";
+import type { ColumnSetting, TaskColumn } from "@/lib/task-columns";
+import { ColumnHeader, ColumnPicker, useColumns } from "./columns";
 
 export type TableRow = {
   id: string;
   title: string;
   client: string;
   clientId: string | null;
+  code: string;
+  tags: string[];
+  compliance: string;
+  gstin: string;
+  /** Documents received; null when they were not read (column hidden). */
+  docs: { total: number; received: number } | null;
+  followUp: string | null;
+  completed: string | null;
+  remarks: string;
+  source: "recurring" | "manual";
+  created: string;
   period: string;
   status: TaskStatus;
   priority: Priority;
@@ -29,9 +45,104 @@ export type TableRow = {
   stage: { days: number; stuck: boolean } | null;
 };
 
+const dash = <span className="text-muted-foreground">—</span>;
+
+/** What a task shows in one column of the table. */
+function Cell({ column, r, today }: { column: TaskColumn; r: TableRow; today: string }) {
+  switch (column) {
+    case "task":
+      return (
+        <Link href={`/tasks/${r.id}`} className="font-medium text-slate-900 hover:text-indigo-600">
+          {r.title}
+        </Link>
+      );
+    case "code":
+      return r.code || dash;
+    case "client":
+      if (!r.client) return dash;
+      return (
+        <span className="flex items-center gap-2">
+          <Avatar name={r.client} size="sm" square className="rounded-lg" />
+          {r.clientId ? (
+            <Link href={`/clients/${r.clientId}`} className="min-w-0 hover:underline">
+              {r.client}
+            </Link>
+          ) : (
+            r.client
+          )}
+        </span>
+      );
+    case "period":
+      return r.period || dash;
+    case "due":
+      return <DueDate due={r.due} status={r.status} today={today} />;
+    case "status":
+      return <StatusBadge status={r.status} />;
+    case "assignee":
+      return <Person name={r.assignee} muted={r.assignee === "Not assigned"} />;
+    case "reviewer":
+      return <Person name={r.reviewer} />;
+    case "stage":
+      if (!r.stage || isClosed(r.status)) return dash;
+      return (
+        <span className={r.stage.stuck ? "font-medium text-rose-600" : undefined} title={r.stage.stuck ? "No movement for a while" : undefined}>
+          {r.stage.stuck && "⚠ "}
+          {r.stage.days === 0 ? "Today" : dayCount(r.stage.days)}
+        </span>
+      );
+    case "steps":
+      return r.stepsTotal ? <StepsProgress total={r.stepsTotal} done={r.stepsDone} /> : dash;
+    case "documents":
+      if (!r.docs) return <span className="text-muted-foreground">…</span>;
+      if (!r.docs.total) return dash;
+      return (
+        <span className={r.docs.received === r.docs.total ? "font-medium text-emerald-700" : undefined}>
+          {r.docs.received} of {r.docs.total} in
+        </span>
+      );
+    case "followup":
+      if (!r.followUp || isClosed(r.status)) return dash;
+      return (
+        <span className={r.followUp <= today ? "font-medium text-violet-700" : undefined} title={r.followUp <= today ? "Follow-up due" : undefined}>
+          {formatDate(r.followUp)}
+        </span>
+      );
+    case "priority":
+      return r.priority === "normal" ? <span className="text-muted-foreground">Normal</span> : <PriorityBadge priority={r.priority} />;
+    case "compliance":
+      return r.compliance || <span className="text-muted-foreground">Ad-hoc</span>;
+    case "gstin":
+      return r.gstin ? <span className="font-mono text-xs">{r.gstin}</span> : dash;
+    case "tags":
+      return r.tags.length ? <Tags tags={r.tags} /> : dash;
+    case "ack":
+      return r.ack ? <span className="font-mono text-xs">{r.ack}</span> : dash;
+    case "completed":
+      return formatDate(r.completed) || dash;
+    case "remarks":
+      return r.remarks ? (
+        <span className="line-clamp-2" title={r.remarks}>
+          {r.remarks}
+        </span>
+      ) : (
+        dash
+      );
+    case "source":
+      return r.source === "recurring" ? "Recurring" : "Manual";
+    case "created":
+      return formatDate(r.created);
+  }
+}
+
+/** Columns whose text may run over two lines; the rest stay on one. */
+const WRAP: TaskColumn[] = ["task", "client", "compliance", "tags", "remarks"];
+
 export function TaskTable({
   rows,
   today,
+  sorted,
+  sortHrefs,
+  initialColumns,
   canAssign,
   canClose,
   canMap,
@@ -41,6 +152,10 @@ export function TaskTable({
 }: {
   rows: TableRow[];
   today: string;
+  sorted: { column: TaskColumn; descending: boolean };
+  /** Address of the list sorted by each column. */
+  sortHrefs: Record<TaskColumn, string>;
+  initialColumns: ColumnSetting[];
   canAssign: boolean;
   canClose: boolean;
   /** May change the reviewer saved on clients' compliances. */
@@ -49,6 +164,15 @@ export function TaskTable({
   reviewers: { id: string; name: string }[];
   emptyText: string;
 }) {
+  const router = useRouter();
+  const { columns, save, preview, withWidth } = useColumns(initialColumns);
+  const shown = columns.filter((c) => c.shown);
+  const changeColumns = (next: ColumnSetting[]) => {
+    save(next);
+    // Which documents came in is only read while that column shows.
+    const docs = (l: ColumnSetting[]) => l.some((c) => c.key === "documents" && c.shown);
+    if (docs(next) && !docs(columns)) router.refresh();
+  };
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [op, setOp] = useState(canAssign ? "reassign" : "status");
   const [status, setStatus] = useState<string>("");
@@ -224,84 +348,78 @@ export function TaskTable({
         )}
       </div>
 
-      <div className="hidden overflow-x-auto rounded-2xl border border-slate-200/70 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)] sm:block">
-        <table className="w-full min-w-[960px] text-left text-sm">
-          <thead className="border-b bg-muted/50 text-muted-foreground">
-            <tr>
-              <th className="w-10 px-3 py-2">
-                <input
-                  type="checkbox"
-                  aria-label="Tick all on this page"
-                  checked={allPicked}
-                  onChange={() => setPicked(allPicked ? new Set() : new Set(rows.map((r) => r.id)))}
-                />
-              </th>
-              <th className="px-3 py-3 font-medium">Task</th>
-              <th className="px-3 py-3 font-medium">Client</th>
-              <th className="px-3 py-3 font-medium">Period</th>
-              <th className="px-3 py-3 font-medium">Due date</th>
-              <th className="px-3 py-3 font-medium">Status</th>
-              <th className="px-3 py-3 font-medium">Assigned to</th>
-              <th className="px-3 py-3 font-medium">Reviewer</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {rows.map((r) => (
-              <tr key={r.id} className={cn("hover:bg-slate-50/80", picked.has(r.id) && "bg-indigo-50/70")}>
-                <td className="px-3 py-2.5">
-                  <input type="checkbox" aria-label={`Tick ${r.title}`} checked={picked.has(r.id)} onChange={() => toggle(r.id)} />
-                </td>
-                <td className="px-3 py-2.5">
-                  <span className="flex items-center gap-2">
-                    <Link href={`/tasks/${r.id}`} className="whitespace-nowrap font-medium text-slate-900 hover:text-indigo-600">
-                      {r.title}
-                    </Link>
-                    <PriorityBadge priority={r.priority} />
-                  </span>
-                  {r.ack && <div className="font-mono text-xs text-muted-foreground">ARN {r.ack}</div>}
-                  <StepsProgress total={r.stepsTotal} done={r.stepsDone} className="mt-1" />
-                </td>
-                <td className="px-3 py-2.5">
-                  {r.client && (
-                    <span className="flex min-w-[10rem] max-w-[16rem] items-center gap-2">
-                      <Avatar name={r.client} size="sm" square className="shrink-0 rounded-lg" />
-                      {r.clientId ? (
-                        <Link href={`/clients/${r.clientId}`} className="hover:underline">
-                          {r.client}
-                        </Link>
-                      ) : (
-                        r.client
-                      )}
-                    </span>
-                  )}
-                </td>
-                <td className="px-3 py-2 whitespace-nowrap">{r.period}</td>
-                <td className="px-3 py-2.5">
-                  <DueDate due={r.due} status={r.status} today={today} />
-                </td>
-                <td className="px-3 py-2.5">
-                  <StatusBadge status={r.status} />
-                  <div className="mt-0.5 pl-1">
-                    <StageAge stage={r.stage} status={r.status} />
-                  </div>
-                </td>
-                <td className="px-3 py-2.5 whitespace-nowrap">
-                  <Person name={r.assignee} muted={r.assignee === "Not assigned"} />
-                </td>
-                <td className="px-3 py-2.5 whitespace-nowrap">
-                  <Person name={r.reviewer} />
-                </td>
-              </tr>
-            ))}
-            {rows.length === 0 && (
+      <div className="hidden flex-col gap-2 sm:flex">
+        <div className="flex items-center justify-between gap-3 px-1">
+          <p className="text-xs text-muted-foreground">Click a heading to sort. Drag the line at its right edge to change the width.</p>
+          <ColumnPicker columns={columns} onChange={changeColumns} />
+        </div>
+        {/* Scrolls inside its own box, so the headings, the Task column and the sideways scroll bar stay in view. */}
+        <div className="max-h-[max(24rem,calc(100dvh-7rem))] overflow-auto rounded-2xl border border-slate-200/70 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)]">
+          <table
+            className="w-full table-fixed border-separate border-spacing-0 text-left text-sm"
+            style={{ minWidth: 40 + shown.reduce((sum, c) => sum + c.width, 0) }}
+          >
+            <colgroup>
+              <col style={{ width: 40 }} />
+              {shown.map((c) => (
+                <col key={c.key} style={{ width: c.width }} />
+              ))}
+              {/* Takes up the space left over, so each column keeps the width it was given. */}
+              <col />
+            </colgroup>
+            <thead>
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
-                  {emptyText}
-                </td>
+                <th className="sticky left-0 top-0 z-20 border-b bg-slate-50 px-3 py-2">
+                  <input
+                    type="checkbox"
+                    aria-label="Tick all on this page"
+                    checked={allPicked}
+                    onChange={() => setPicked(allPicked ? new Set() : new Set(rows.map((r) => r.id)))}
+                  />
+                </th>
+                {shown.map((c) => (
+                  <ColumnHeader
+                    key={c.key}
+                    column={c}
+                    sorted={sorted.column === c.key ? (sorted.descending ? "down" : "up") : null}
+                    href={sortHrefs[c.key]}
+                    onPreview={(w) => preview(withWidth(c.key, w))}
+                    onSave={(w) => save(withWidth(c.key, w))}
+                    className={c.key === "task" ? "left-10 z-20" : undefined}
+                  />
+                ))}
+                <th aria-hidden className="sticky top-0 z-10 border-b bg-slate-50 p-0" />
               </tr>
-            )}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const bg = picked.has(r.id) ? "bg-indigo-50" : "bg-card group-hover:bg-slate-50";
+                return (
+                  <tr key={r.id} className="group">
+                    <td className={cn("sticky left-0 z-[5] border-b border-slate-100 px-3 py-2.5", bg)}>
+                      <input type="checkbox" aria-label={`Tick ${r.title}`} checked={picked.has(r.id)} onChange={() => toggle(r.id)} />
+                    </td>
+                    {shown.map((c) => (
+                      <td
+                        key={c.key}
+                        className={cn(
+                          "overflow-hidden border-b border-slate-100 px-3 py-2.5",
+                          WRAP.includes(c.key) ? "break-words" : "text-ellipsis whitespace-nowrap",
+                          c.key === "task" && "sticky left-10 z-[5] border-r",
+                          bg,
+                        )}
+                      >
+                        <Cell column={c.key} r={r} today={today} />
+                      </td>
+                    ))}
+                    <td className={cn("border-b border-slate-100 p-0", bg)} />
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {rows.length === 0 && <p className="sticky left-0 px-4 py-8 text-center text-sm text-muted-foreground">{emptyText}</p>}
+        </div>
       </div>
     </div>
   );
