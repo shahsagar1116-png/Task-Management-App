@@ -67,6 +67,7 @@ export default async function ClientsPage({
   const canEdit = can(session, "clients_edit");
   const canExport = can(session, "clients_export");
   const canArchive = can(session, "clients_archive");
+  const isPartner = session.user.role === "partner";
   const f = parseFilters(params, session);
   const deletedNotice = params.deleted === "1";
 
@@ -119,7 +120,7 @@ export default async function ClientsPage({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-[1.65rem] font-semibold tracking-tight text-slate-900">Clients</h1>
-        {(canEdit || canExport) && (
+        {(canEdit || canExport || isPartner) && (
           <div className="ml-auto flex flex-wrap gap-2">
             {canEdit && (
               <>
@@ -135,6 +136,11 @@ export default async function ClientsPage({
               <a href={filterUrl("/clients/export", { ...f, page: 1 })} className={buttonVariants({ variant: "outline" })}>
                 Export to Excel
               </a>
+            )}
+            {isPartner && (
+              <Link href="/clients/mix" className={buttonVariants({ variant: "outline" })}>
+                Client mix
+              </Link>
             )}
           </div>
         )}
