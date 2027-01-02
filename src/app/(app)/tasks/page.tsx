@@ -13,9 +13,8 @@ import { cn } from "@/lib/utils";
 import {
   DEFAULT_TASK_SORT,
   TASK_COLUMNS,
-  TASK_COLUMNS_COOKIE,
+  TASK_COLUMN_SET,
   columnLabel,
-  columnsFromCookie,
   isDescending,
   nextTaskSort,
   sortColumn,
@@ -23,6 +22,7 @@ import {
   type TaskColumn,
   type TaskSort,
 } from "@/lib/task-columns";
+import { readColumns } from "@/lib/table-columns";
 import { canReview } from "@/lib/reviewers";
 import {
   BOARD_LIMIT,
@@ -54,7 +54,7 @@ export default async function TasksPage({
   const paramsP = searchParams;
   // The person's column set-up. Which documents came in is only read when
   // that column is shown.
-  const columns = columnsFromCookie((await cookies()).get(TASK_COLUMNS_COOKIE)?.value);
+  const columns = readColumns(TASK_COLUMN_SET, (await cookies()).get(TASK_COLUMN_SET.cookie)?.value);
   const findOptions = (f: TaskFilters) =>
     f.view === "board" ? { limit: BOARD_LIMIT } : { docs: columns.some((c) => c.key === "documents" && c.shown) };
   const firstP = Promise.all([provisionalSession(), paramsP]).then(([p, params]) => {

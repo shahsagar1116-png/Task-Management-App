@@ -14,8 +14,8 @@ import { DueDate, PriorityBadge, StageAge, StatusBadge, StepsProgress } from "./
 import { Avatar, Person } from "@/components/ui/avatar";
 import { Tags } from "@/components/ui/tag";
 import { formatDate } from "@/lib/format";
-import type { ColumnSetting, TaskColumn } from "@/lib/task-columns";
-import { ColumnHeader, ColumnPicker, useColumns } from "./columns";
+import { TASK_COLUMN_SET, type ColumnSetting, type TaskColumn } from "@/lib/task-columns";
+import { ColumnHeader, ColumnPicker, useColumns } from "@/components/ui/columns";
 
 export type TableRow = {
   id: string;
@@ -166,7 +166,7 @@ export function TaskTable({
   emptyText: string;
 }) {
   const router = useRouter();
-  const { columns, save, preview, withWidth } = useColumns(initialColumns);
+  const { columns, save, preview, withWidth } = useColumns(TASK_COLUMN_SET, initialColumns);
   const shown = columns.filter((c) => c.shown);
   const changeColumns = (next: ColumnSetting[]) => {
     save(next);
@@ -352,7 +352,7 @@ export function TaskTable({
       <div className="hidden flex-col gap-2 sm:flex">
         <div className="flex items-center justify-between gap-3 px-1">
           <p className="text-xs text-muted-foreground">Click a heading to sort. Drag the line at its right edge to change the width.</p>
-          <ColumnPicker columns={columns} onChange={changeColumns} />
+          <ColumnPicker set={TASK_COLUMN_SET} columns={columns} onChange={changeColumns} />
         </div>
         {/* Scrolls inside its own box, so the headings, the Task column and the sideways scroll bar stay in view. */}
         <TableScroll tall className="rounded-2xl border border-slate-200/70 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.18)]">
@@ -381,6 +381,7 @@ export function TaskTable({
                 {shown.map((c) => (
                   <ColumnHeader
                     key={c.key}
+                    set={TASK_COLUMN_SET}
                     column={c}
                     sorted={sorted.column === c.key ? (sorted.descending ? "down" : "up") : null}
                     href={sortHrefs[c.key]}

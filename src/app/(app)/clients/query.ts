@@ -1,6 +1,8 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import { CLIENT_COLUMNS, CLIENT_TYPES, NO_TAG, TAG_MAX_LENGTH, cleanTag, parseClientSort, DEFAULT_CODE_FORMAT, type Client, type ClientSort, type ClientType, type CodeFormat } from "@/lib/clients";
+import { fetchAll } from "@/lib/supabase/fetch-all";
+import { CLIENT_COLUMNS, CLIENT_TYPES, NO_TAG, TAG_MAX_LENGTH, cleanTag, DEFAULT_CODE_FORMAT, type Client, type ClientType, type CodeFormat } from "@/lib/clients";
+import { CLIENT_DB_SORT, clientSortColumn, parseClientListSort, sortClientList, type ClientListSort } from "@/lib/client-columns";
 import type { Session } from "@/lib/session";
 import type { Role } from "@/lib/roles";
 import { can } from "@/lib/session";
@@ -11,7 +13,7 @@ export type ClientFilters = {
   staff: string; // user id, "none" for unassigned, or ""
   tag: string; // a tag, NO_TAG for clients without one, or ""
   status: "active" | "inactive" | "all" | "deleted";
-  sort: ClientSort;
+  sort: ClientListSort; // column the list is sorted by, "-column" for the reverse
   page: number;
 };
 
@@ -33,7 +35,7 @@ export function parseFilters(params: Params, session: Session): ClientFilters {
       status === "inactive" || status === "all" || (status === "deleted" && can(session, "clients_archive"))
         ? status
         : "active",
-    sort: parseClientSort(one(params.sort)),
+    sort: parseClientListSort(one(params.sort)),
     page: Math.max(1, Number.parseInt(one(params.page), 10) || 1),
   };
 }
@@ -42,8 +44,15 @@ export function parseFilters(params: Params, session: Session): ClientFilters {
 export async function findClients(f: ClientFilters, opts: { all?: boolean; partner?: boolean } = {}) {
   const allowArchived = !!opts.partner;
   const supabase = await createClient();
+  const column = clientSortColumn(f.sort);
+  const dbSort = CLIENT_DB_SORT[column];
+  // Sorting by a person's name needs that person read along with the client.
+  const columns =
+    column === "staff" || column === "reviewer"
+      ? `${CLIENT_COLUMNS}, ${column}:users!clients_default_${column}_id_fkey(name)`
+      : CLIENT_COLUMNS;
   const build = () => {
-    let query = supabase.from("clients").select(CLIENT_COLUMNS, { count: "exact" });
+    let query = supabase.from("clients").select(columns, { count: "exact" });
     // "All" shows archived clients too, for a partner (only partners see archived ones).
     if (!(f.status === "all" && allowArchived)) query = query.eq("is_deleted", f.status === "deleted");
     if (f.status === "active") query = query.eq("active", true);
@@ -58,25 +67,21 @@ export async function findClients(f: ClientFilters, opts: { all?: boolean; partn
       const words = f.q.toLowerCase().replace(/[%_*\\]/g, " ").split(/\s+/).filter(Boolean);
       for (const w of words) query = query.ilike("search_text", `%${w}%`);
     }
-    const ascending = !f.sort.startsWith("-");
-    if (f.sort === "code" || f.sort === "-code") query = query.order("client_code", { ascending, nullsFirst: false }).order("name");
-    else query = query.order("name", { ascending });
+    // Blanks last in both directions; then by name.
+    if (dbSort) query = query.order(dbSort, { ascending: !f.sort.startsWith("-"), nullsFirst: false });
+    if (column !== "name") query = query.order("name");
     return query.order("id");
   };
 
-  if (opts.all) {
-    // Export: read everything, 1,000 rows at a time (the API's page limit).
-    const out: Client[] = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await build().range(from, from + 999).returns<Client[]>();
-      if (error) return { clients: out, count: out.length, error: error.message };
-      out.push(...(data ?? []));
-      if (!data || data.length < 1000) break;
-    }
-    return { clients: out, count: out.length, error: null };
+  const from = (f.page - 1) * PAGE_SIZE;
+
+  if (opts.all || !dbSort) {
+    // Everything that matches: for Excel, or to sort by something the database cannot.
+    const { data, error } = await fetchAll<Client>(() => build().returns<Client[]>());
+    const out = dbSort ? data : sortClientList(data, f.sort);
+    return { clients: opts.all ? out : out.slice(from, from + PAGE_SIZE), count: out.length, error: error?.message ?? null };
   }
 
-  const from = (f.page - 1) * PAGE_SIZE;
   const { data, count, error } = await build().range(from, from + PAGE_SIZE - 1).returns<Client[]>();
   return { clients: data ?? [], count: count ?? 0, error: error?.message ?? null };
 }

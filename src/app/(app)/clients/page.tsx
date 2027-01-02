@@ -1,20 +1,31 @@
-import { TableScroll } from "@/components/ui/table-scroll";
 import Form from "next/form";
 import Link from "next/link";
-import { Avatar, Person } from "@/components/ui/avatar";
+import { cookies } from "next/headers";
+import { Avatar } from "@/components/ui/avatar";
 import { MobileCollapse } from "@/components/ui/mobile-collapse";
 import { provisionalSession, requireSession, can } from "@/lib/session";
-import { CLIENT_SORT_LABELS, CLIENT_TYPES, CLIENT_TYPE_LABELS, NO_TAG, type ClientSort } from "@/lib/clients";
+import { CLIENT_TYPES, CLIENT_TYPE_LABELS, NO_TAG } from "@/lib/clients";
+import {
+  CLIENT_COLUMN_SET,
+  CLIENT_LIST_COLUMNS,
+  DEFAULT_CLIENT_SORT,
+  clientSortColumn,
+  clientSortText,
+  nextClientSort,
+  type ClientColumn,
+  type ClientListSort,
+} from "@/lib/client-columns";
+import { readColumns } from "@/lib/table-columns";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Alert } from "@/components/ui/alert";
-import { SortHeader } from "@/components/ui/sort-header";
 import { Tags } from "@/components/ui/tag";
 import { PAGE_SIZE, findClients, parseFilters, type ClientFilters } from "./query";
 import { pageLists } from "../page-lists";
 import { BulkTagForm } from "./bulk-tags";
+import { ClientTable, type ClientRow } from "./client-table";
 
 export const metadata = { title: "Clients" };
 
@@ -26,7 +37,7 @@ function filterUrl(path: string, f: ClientFilters, changes: Partial<ClientFilter
   if (merged.staff) p.set("staff", merged.staff);
   if (merged.tag) p.set("tag", merged.tag);
   if (merged.status !== "active") p.set("status", merged.status);
-  if (merged.sort !== "name") p.set("sort", merged.sort);
+  if (merged.sort !== DEFAULT_CLIENT_SORT) p.set("sort", merged.sort);
   if (merged.page > 1) p.set("page", String(merged.page));
   const qs = p.toString();
   return qs ? `${path}?${qs}` : path;
@@ -65,10 +76,34 @@ export default async function ClientsPage({
       ? first.res
       : await findClients(f, { partner: canArchive });
   const tagHref = (t: string) => filterUrl("/clients", f, { tag: t, page: 1 });
-  const sortHref = (s: ClientSort) => filterUrl("/clients", f, { sort: s, page: 1 });
+  const sortHrefs = Object.fromEntries(
+    CLIENT_LIST_COLUMNS.map((c) => [c.key, filterUrl("/clients", f, { sort: nextClientSort(f.sort, c.key), page: 1 })]),
+  ) as Record<ClientColumn, string>;
   // A tag in the address that no client has any more still shows in the box.
   const tagChoices = f.tag && f.tag !== NO_TAG && !tags.some((t) => t.tag === f.tag) ? [...tags, { tag: f.tag, clients: 0 }] : tags;
   const staffName = new Map(staff.map((s) => [s.id, s.name]));
+  const columns = readColumns(CLIENT_COLUMN_SET, (await cookies()).get(CLIENT_COLUMN_SET.cookie)?.value);
+  const rows: ClientRow[] = clients.map((c) => ({
+    id: c.id,
+    name: c.name,
+    code: c.client_code ?? "",
+    type: c.type ? CLIENT_TYPE_LABELS[c.type] : "",
+    tags: c.tags ?? [],
+    pan: c.pan ?? "",
+    gstins: c.gstins.map((g) => ({ gstin: g, scheme: c.gstin_info?.[g]?.scheme ?? null })),
+    mobile: c.mobile ?? "",
+    staff: c.default_staff_id ? (staffName.get(c.default_staff_id) ?? "") : "",
+    reviewer: c.default_reviewer_id ? (staffName.get(c.default_reviewer_id) ?? "") : "",
+    contact: c.contact_person ?? "",
+    whatsapp: c.whatsapp_number ?? "",
+    email: c.email ?? "",
+    tan: c.tan ?? "",
+    cin: c.cin_llpin ?? "",
+    remarks: c.remarks ?? "",
+    status: c.is_deleted ? "Archived" : c.active ? "Active" : "Inactive",
+    created: c.created_at,
+  }));
+  const tagHrefs = Object.fromEntries([...new Set(rows.flatMap((r) => r.tags))].map((t) => [t, tagHref(t)]));
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
   const firstShown = count === 0 ? 0 : (f.page - 1) * PAGE_SIZE + 1;
   const lastShown = Math.min(count, f.page * PAGE_SIZE);
@@ -160,9 +195,9 @@ export default async function ClientsPage({
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="sort">Sort by</Label>
               <Select id="sort" name="sort" defaultValue={f.sort}>
-                {Object.entries(CLIENT_SORT_LABELS).map(([v, label]) => (
-                  <option key={v} value={v}>
-                    {label}
+                {CLIENT_LIST_COLUMNS.flatMap((c) => [c.key, `-${c.key}`] as ClientListSort[]).map((s) => (
+                  <option key={s} value={s}>
+                    {clientSortText(s)}
                   </option>
                 ))}
               </Select>
@@ -219,74 +254,15 @@ export default async function ClientsPage({
 
       {(() => {
         const table = (
-      <Card className="hidden sm:block">
-        <CardContent className="p-0 sm:p-0">
-          <TableScroll tall className="rounded-2xl">
-          <table className="w-full min-w-[900px] text-left text-sm">
-            <thead className="border-b bg-muted/50 text-muted-foreground">
-              <tr>
-                {canEdit && (
-                  <th className="w-10 py-2 pl-4 pr-0">
-                    <input type="checkbox" data-all aria-label="Tick all clients on this page" className="size-4 align-middle" />
-                  </th>
-                )}
-                <SortHeader column="code" label="Code" sort={f.sort} href={sortHref} className="px-4 py-2 font-medium" />
-                <SortHeader column="name" label="Name" sort={f.sort} href={sortHref} className="px-4 py-2 font-medium" />
-                <th className="px-4 py-2 font-medium">Type</th>
-                <th className="px-4 py-2 font-medium">PAN</th>
-                <th className="px-4 py-2 font-medium">GSTIN</th>
-                <th className="px-4 py-2 font-medium">Mobile</th>
-                <th className="px-4 py-2 font-medium">Assigned staff</th>
-                <th className="px-4 py-2 font-medium">Reviewer</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {clients.map((c) => (
-                <tr key={c.id} className={cn("hover:bg-muted/40", (!c.active || c.is_deleted) && "text-muted-foreground")}>
-                  {canEdit && (
-                    <td className="py-2 pl-4 pr-0">
-                      {!c.is_deleted && (
-                        <input type="checkbox" name="client" value={c.id} aria-label={`Tick ${c.name}`} className="size-4 align-middle" />
-                      )}
-                    </td>
-                  )}
-                  <td className="px-4 py-2 whitespace-nowrap">{c.client_code}</td>
-                  <td className="px-4 py-2">
-                    <Link href={`/clients/${c.id}`} className="inline-flex items-center gap-2.5 font-medium text-slate-900 hover:text-indigo-600">
-                      <Avatar name={c.name} size="md" square className="rounded-lg" />
-                      {c.name}
-                    </Link>
-                    {c.is_deleted ? (
-                      <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs">Archived</span>
-                    ) : (
-                      !c.active && <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs">Inactive</span>
-                    )}
-                    <Tags tags={c.tags} hrefFor={tagHref} className="mt-1 pl-[2.625rem]" />
-                  </td>
-                  <td className="px-4 py-2">{c.type ? CLIENT_TYPE_LABELS[c.type] : ""}</td>
-                  <td className="px-4 py-2 font-mono text-xs">{c.pan}</td>
-                  <td className="px-4 py-2 font-mono text-xs">
-                    {c.gstins.map((g) => (
-                      <div key={g}>{g}</div>
-                    ))}
-                  </td>
-                  <td className="px-4 py-2 whitespace-nowrap">{c.mobile}</td>
-                  <td className="px-4 py-2 whitespace-nowrap">{c.default_staff_id ? <Person name={staffName.get(c.default_staff_id) ?? ""} /> : ""}</td>
-                  <td className="px-4 py-2 whitespace-nowrap">{c.default_reviewer_id ? <Person name={staffName.get(c.default_reviewer_id) ?? ""} /> : ""}</td>
-                </tr>
-              ))}
-              {clients.length === 0 && (
-                <tr>
-                  <td colSpan={canEdit ? 9 : 8} className="px-4 py-8 text-center text-muted-foreground">
-                    {emptyText}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-          </TableScroll>
-        </CardContent>
-      </Card>
+          <ClientTable
+            rows={rows}
+            sorted={{ column: clientSortColumn(f.sort), descending: f.sort.startsWith("-") }}
+            sortHrefs={sortHrefs}
+            tagHrefs={tagHrefs}
+            initialColumns={columns}
+            canTick={canEdit}
+            emptyText={emptyText}
+          />
         );
         return canEdit ? <BulkTagForm firmTags={tags.map((t) => t.tag)}>{table}</BulkTagForm> : table;
       })()}

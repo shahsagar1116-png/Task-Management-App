@@ -1,9 +1,13 @@
 // Unit tests for the task list's columns and sorting. Run with: npm run test:unit
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TASK_COLUMNS, columnsFromCookie, columnsToCookie, defaultColumns, moveColumn, nextTaskSort, parseTaskSort, sortTasks } from "../src/lib/task-columns.ts";
+import { TASK_COLUMN_SET, TASK_COLUMNS, nextTaskSort, parseTaskSort, sortTasks } from "../src/lib/task-columns.ts";
+import { columnsToCookie, moveColumn, readColumns, usualColumns } from "../src/lib/table-columns.ts";
+import { nextClientSort, parseClientListSort, sortClientList } from "../src/lib/client-columns.ts";
 import { parsePeriodLabel } from "../src/lib/compliance.ts";
 
+const columnsFromCookie = (text) => readColumns(TASK_COLUMN_SET, text);
+const defaultColumns = () => usualColumns(TASK_COLUMN_SET);
 const keys = (l) => l.map((c) => c.key);
 
 test("column set-up survives being saved and read again", () => {
@@ -56,4 +60,18 @@ test("status, priority, period and share done sort by meaning, blanks last both 
   assert.equal(order(d, "documents"), "cba");
   const g = [t("a", { status_changed_at: "2027-01-01T00:00:00Z" }), t("b", { status_changed_at: "2026-12-01T00:00:00Z" }), t("c", { status: "filed", status_changed_at: "2026-01-01T00:00:00Z" })];
   assert.equal(order(g, "-stage"), "bac"); // most days first, closed last
+});
+
+test("client list: sort from the address, and sorting by GSTIN, tags and status with blanks last", () => {
+  assert.equal(parseClientListSort("-code"), "-code");
+  assert.equal(parseClientListSort("nonsense"), "name");
+  assert.equal(nextClientSort("name", "name"), "-name");
+  const c = (id, o) => ({ id, gstins: [], gstin_info: {}, tags: [], active: true, is_deleted: false, ...o });
+  const order = (rows, sort) => sortClientList(rows, sort).map((r) => r.id).join("");
+  const g = [c("a", {}), c("b", { gstins: ["27X"], gstin_info: { "27X": { scheme: "qrmp" } } }), c("c", { gstins: ["24X"], gstin_info: { "24X": { scheme: "monthly" } } })];
+  assert.equal(order(g, "gstin"), "cba");
+  assert.equal(order(g, "-gstin"), "bca");
+  assert.equal(order(g, "filing"), "cba");
+  assert.equal(order([c("a", {}), c("b", { tags: ["NRI"] }), c("c", { tags: ["Family returns", "ITR only"] })], "tags"), "cba");
+  assert.equal(order([c("a", { is_deleted: true }), c("b", { active: false }), c("c", {})], "status"), "cba");
 });
