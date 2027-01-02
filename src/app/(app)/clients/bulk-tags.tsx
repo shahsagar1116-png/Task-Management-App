@@ -38,6 +38,15 @@ export function BulkTagForm({ firmTags, children }: { firmTags: string[]; childr
     setCount(0);
   }, [state]);
 
+  // Sorting, filtering or turning the page can take ticked clients off the
+  // page: count only the ticks that are still there.
+  useEffect(() => {
+    const all = boxes();
+    setCount(all.filter((b) => b.checked).length);
+    const head = ref.current?.querySelector<HTMLInputElement>("input[data-all]");
+    if (head) head.checked = all.length > 0 && all.every((b) => b.checked);
+  }, [children]);
+
   return (
     <form
       ref={ref}

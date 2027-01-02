@@ -1,5 +1,6 @@
 // Columns of the task list: which there are, how each person has set them up
-// (shown, order, width) and how the list is sorted by them.
+// (shown, order, width; see table-columns.ts) and how the list is sorted by them.
+import { labelOf, type ColumnSet, type ColumnSetting as Setting } from "./table-columns.ts";
 
 export const TASK_COLUMNS = [
   // key, heading, starting width in pixels, shown to begin with
@@ -28,55 +29,12 @@ export const TASK_COLUMNS = [
 ] as const;
 
 export type TaskColumn = (typeof TASK_COLUMNS)[number]["key"];
-export type ColumnSetting = { key: TaskColumn; width: number; shown: boolean };
+export type ColumnSetting = Setting<TaskColumn>;
 
-export const MIN_COLUMN_WIDTH = 70;
-export const MAX_COLUMN_WIDTH = 700;
-
-/** Cookie that remembers the column set-up on this computer. */
-export const TASK_COLUMNS_COOKIE = "task_columns";
+export const TASK_COLUMN_SET: ColumnSet<TaskColumn> = { cookie: "task_columns", columns: TASK_COLUMNS };
 
 const isColumn = (k: string): k is TaskColumn => TASK_COLUMNS.some((c) => c.key === k);
-export const columnLabel = (k: TaskColumn) => TASK_COLUMNS.find((c) => c.key === k)!.label;
-export const clampWidth = (w: number) => Math.round(Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, w)));
-
-export const defaultColumns = (): ColumnSetting[] => TASK_COLUMNS.map(({ key, width, shown }) => ({ key, width, shown }));
-
-/** "task_250.code_115.-gstin_175": order, widths, and "-" for hidden. */
-export const columnsToCookie = (list: ColumnSetting[]) => list.map((c) => `${c.shown ? "" : "-"}${c.key}_${c.width}`).join(".");
-
-/**
- * Reads the cookie. Anything unreadable is skipped, and a column added to the
- * app later appears after the column it normally follows. "Task" is always
- * first and always shown.
- */
-export function columnsFromCookie(text: string | undefined): ColumnSetting[] {
-  const out: ColumnSetting[] = [];
-  for (const part of (text ?? "").split(".")) {
-    const m = /^(-?)([a-z]+)_(\d{1,4})$/.exec(part);
-    if (!m || !isColumn(m[2]) || out.some((c) => c.key === m[2])) continue;
-    out.push({ key: m[2], width: clampWidth(Number(m[3])), shown: !m[1] });
-  }
-  if (!out.length) return defaultColumns();
-  TASK_COLUMNS.forEach((c, i) => {
-    if (out.some((o) => o.key === c.key)) return;
-    const before = i ? out.findIndex((o) => o.key === TASK_COLUMNS[i - 1].key) : -1;
-    out.splice(before + 1, 0, { key: c.key, width: c.width, shown: c.shown });
-  });
-  const task = out.find((c) => c.key === "task")!;
-  return [{ ...task, shown: true }, ...out.filter((c) => c.key !== "task")];
-}
-
-/** Moves a column to another's place; nothing moves before "Task". */
-export function moveColumn(list: ColumnSetting[], key: TaskColumn, to: number): ColumnSetting[] {
-  const from = list.findIndex((c) => c.key === key);
-  const at = Math.min(list.length - 1, Math.max(1, to));
-  if (from < 1 || from === at) return list;
-  const out = [...list];
-  const [c] = out.splice(from, 1);
-  out.splice(at, 0, c);
-  return out;
-}
+export const columnLabel = (k: TaskColumn) => labelOf(TASK_COLUMN_SET, k);
 
 // ---------- Sorting ----------
 

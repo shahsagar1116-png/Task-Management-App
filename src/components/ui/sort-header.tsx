@@ -1,24 +1,21 @@
-import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { nextSort, type ClientSort } from "@/lib/clients";
 
 /**
  * A table heading that sorts by client code or name; a second click reverses
- * it. Give `href` where the server sorts, `onSort` where the page does.
+ * it. For lists sorted in the browser; adjustable tables use columns.tsx.
  */
 export function SortHeader({
   column,
   label,
   sort,
-  href,
   onSort,
   className,
 }: {
   column: "name" | "code";
   label: string;
   sort: ClientSort;
-  href?: (s: ClientSort) => string;
-  onSort?: (s: ClientSort) => void;
+  onSort: (s: ClientSort) => void;
   className?: string;
 }) {
   const active = sort === column || sort === `-${column}`;
@@ -35,15 +32,9 @@ export function SortHeader({
   const title = `Sort by ${column}`;
   return (
     <th className={className} aria-sort={active ? (sort === column ? "ascending" : "descending") : "none"}>
-      {href ? (
-        <Link href={href(next)} className={look} title={title}>
-          {inner}
-        </Link>
-      ) : (
-        <button type="button" onClick={() => onSort?.(next)} className={cn(look, "cursor-pointer [font:inherit] [letter-spacing:inherit] [text-transform:inherit]")} title={title}>
-          {inner}
-        </button>
-      )}
+      <button type="button" onClick={() => onSort(next)} className={cn(look, "cursor-pointer [font:inherit] [letter-spacing:inherit] [text-transform:inherit]")} title={title}>
+        {inner}
+      </button>
     </th>
   );
 }

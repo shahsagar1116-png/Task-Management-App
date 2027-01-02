@@ -3,44 +3,33 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import {
-  TASK_COLUMNS,
-  TASK_COLUMNS_COOKIE,
-  clampWidth,
-  columnLabel,
-  columnsFromCookie,
-  columnsToCookie,
-  defaultColumns,
-  moveColumn,
-  type ColumnSetting,
-  type TaskColumn,
-} from "@/lib/task-columns";
+import { clampWidth, columnsToCookie, labelOf, moveColumn, readColumns, usualColumns, type ColumnSet, type ColumnSetting } from "@/lib/table-columns";
 
-const savedColumns = () =>
+const savedColumns = (cookie: string) =>
   document.cookie
     .split("; ")
-    .find((c) => c.startsWith(`${TASK_COLUMNS_COOKIE}=`))
-    ?.slice(TASK_COLUMNS_COOKIE.length + 1);
+    .find((c) => c.startsWith(`${cookie}=`))
+    ?.slice(cookie.length + 1);
 
 /**
  * The person's column set-up, remembered in a cookie so the page opens the
  * same way next time without a flicker. In the browser the cookie is read
  * directly, because a page kept from a moment ago may hold an older set-up.
  */
-export function useColumns(initial: ColumnSetting[]) {
-  const [columns, setColumns] = useState(() => (typeof document === "undefined" ? initial : columnsFromCookie(savedColumns())));
-  const save = (next: ColumnSetting[]) => {
+export function useColumns<K extends string>(set: ColumnSet<K>, initial: ColumnSetting<K>[]) {
+  const [columns, setColumns] = useState(() => (typeof document === "undefined" ? initial : readColumns(set, savedColumns(set.cookie))));
+  const save = (next: ColumnSetting<K>[]) => {
     setColumns(next);
-    document.cookie = `${TASK_COLUMNS_COOKIE}=${columnsToCookie(next)}; path=/; max-age=31536000; samesite=lax`;
+    document.cookie = `${set.cookie}=${columnsToCookie(next)}; path=/; max-age=31536000; samesite=lax`;
   };
   /** While dragging: show the new width, save it when the drag ends. */
-  const withWidth = (key: TaskColumn, width: number) =>
-    columns.map((c) => (c.key === key ? { ...c, width: clampWidth(width) } : c));
+  const withWidth = (key: K, width: number) => columns.map((c) => (c.key === key ? { ...c, width: clampWidth(width) } : c));
   return { columns, save, preview: setColumns, withWidth };
 }
 
 /** A heading that sorts when clicked, with a right edge that can be dragged to change the width. */
-export function ColumnHeader({
+export function ColumnHeader<K extends string>({
+  set,
   column,
   sorted,
   href,
@@ -48,7 +37,8 @@ export function ColumnHeader({
   onSave,
   className,
 }: {
-  column: ColumnSetting;
+  set: ColumnSet<K>;
+  column: ColumnSetting<K>;
   sorted: "up" | "down" | null;
   href: string;
   onPreview: (width: number) => void;
@@ -56,8 +46,8 @@ export function ColumnHeader({
   className?: string;
 }) {
   const drag = useRef<{ x: number; width: number; now: number } | null>(null);
-  const label = columnLabel(column.key);
-  const usual = TASK_COLUMNS.find((c) => c.key === column.key)!.width;
+  const label = labelOf(set, column.key);
+  const usual = set.columns.find((c) => c.key === column.key)!.width;
   return (
     <th
       scope="col"
@@ -112,9 +102,17 @@ export function ColumnHeader({
 }
 
 /** "Columns" button: tick which columns show, and drag or use the arrows to change their order. */
-export function ColumnPicker({ columns, onChange }: { columns: ColumnSetting[]; onChange: (next: ColumnSetting[]) => void }) {
+export function ColumnPicker<K extends string>({
+  set,
+  columns,
+  onChange,
+}: {
+  set: ColumnSet<K>;
+  columns: ColumnSetting<K>[];
+  onChange: (next: ColumnSetting<K>[]) => void;
+}) {
   const [open, setOpen] = useState(false);
-  const [dragged, setDragged] = useState<TaskColumn | null>(null);
+  const [dragged, setDragged] = useState<K | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const shown = columns.filter((c) => c.shown).length;
 
@@ -159,8 +157,8 @@ export function ColumnPicker({ columns, onChange }: { columns: ColumnSetting[]; 
           <p className="border-b px-3 py-2 text-xs text-muted-foreground">Tick to show. Drag a row, or use its arrows, to change the order.</p>
           <ul className="max-h-[min(26rem,55vh)] overflow-y-auto p-1.5">
             {columns.map((c, i) => {
-              const fixed = c.key === "task";
-              const label = columnLabel(c.key);
+              const fixed = c.key === set.columns[0].key;
+              const label = labelOf(set, c.key);
               return (
                 <li
                   key={c.key}
@@ -210,7 +208,7 @@ export function ColumnPicker({ columns, onChange }: { columns: ColumnSetting[]; 
             <button type="button" onClick={() => onChange(columns.map((c) => ({ ...c, shown: true })))} className="hover:underline">
               Show all
             </button>
-            <button type="button" onClick={() => onChange(defaultColumns())} className="hover:underline">
+            <button type="button" onClick={() => onChange(usualColumns(set))} className="hover:underline">
               Reset to usual
             </button>
           </div>
