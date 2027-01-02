@@ -1,3 +1,4 @@
+import { TableScroll } from "@/components/ui/table-scroll";
 import Form from "next/form";
 import Link from "next/link";
 import { cookies } from "next/headers";
@@ -452,42 +453,50 @@ export default async function TasksPage({
   );
 }
 
-/** Board view (T2): one column per status. */
+/**
+ * Board view (T2): one column per status. From tablet size up it scrolls inside its
+ * own box like the list (bars at the side and bottom, status headings stay in view);
+ * phones swipe from column to column and scroll the page.
+ */
 function Board({ rows, today, status }: { rows: TableRow[]; today: string; status: string }) {
   const columns: TaskStatus[] =
     status === "open" ? OPEN_STATUSES : status === "closed" ? CLOSED_STATUSES : status === "all" ? [...TASK_STATUSES] : [status as TaskStatus];
   return (
-    <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
-      {columns.map((s) => {
-        const items = rows.filter((r) => r.status === s);
-        return (
-          <div key={s} className="flex w-[85vw] max-w-xs shrink-0 snap-start flex-col gap-2 rounded-2xl bg-slate-100/80 p-2.5 ring-1 ring-inset ring-slate-200/70 sm:w-72">
-            <div className="flex items-center justify-between px-1 text-sm font-medium">
-              {TASK_STATUS_LABELS[s]}
-              <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-600 shadow-sm">{items.length}</span>
-            </div>
-            {items.map((r) => (
-              <Link key={r.id} href={`/tasks/${r.id}`} className="flex flex-col gap-1 rounded-xl border border-slate-200/80 bg-card p-3 text-sm shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md">
-                <span className="font-medium">
-                  {r.title} <PriorityBadge priority={r.priority} />
-                </span>
-                <span className="text-xs text-muted-foreground">{r.client}</span>
-                {r.ack && <span className="font-mono text-xs text-muted-foreground">ARN {r.ack}</span>}
-                <StepsProgress total={r.stepsTotal} done={r.stepsDone} />
-                <StageAge stage={r.stage} status={r.status} />
-                <span className="mt-1 flex items-center justify-between text-xs">
-                  <DueDate due={r.due} status={r.status} today={today} />
-                  <span className="flex items-center gap-1.5 text-muted-foreground">
-                    {r.assignee !== "Not assigned" && <Avatar name={r.assignee} size="xs" />}
-                    {r.assignee}
-                  </span>
-                </span>
-              </Link>
-            ))}
-            {items.length === 0 && <p className="px-1 py-4 text-center text-xs text-muted-foreground">None</p>}
-          </div>
-        );
-      })}
+    <div className="-mx-4 sm:mx-0">
+      <TableScroll tall className="px-4 pb-2 max-sm:max-h-none max-sm:snap-x max-sm:snap-mandatory max-sm:scroll-px-4 sm:px-0">
+        <div className="flex w-max gap-3">
+          {columns.map((s) => {
+            const items = rows.filter((r) => r.status === s);
+            return (
+              <div key={s} className="flex w-[85vw] max-w-xs shrink-0 snap-start flex-col gap-2 rounded-2xl bg-slate-100 p-2.5 ring-1 ring-inset ring-slate-200/70 sm:w-72">
+                <div className="sticky top-0 z-10 -mx-2 -mt-2 flex items-center justify-between rounded-t-lg bg-slate-100 px-3 pb-1.5 pt-2 text-sm font-medium">
+                  {TASK_STATUS_LABELS[s]}
+                  <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-600 shadow-sm">{items.length}</span>
+                </div>
+                {items.map((r) => (
+                  <Link key={r.id} href={`/tasks/${r.id}`} className="flex flex-col gap-1 rounded-xl border border-slate-200/80 bg-card p-3 text-sm shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md">
+                    <span className="font-medium">
+                      {r.title} <PriorityBadge priority={r.priority} />
+                    </span>
+                    <span className="text-xs text-muted-foreground">{r.client}</span>
+                    {r.ack && <span className="font-mono text-xs text-muted-foreground">ARN {r.ack}</span>}
+                    <StepsProgress total={r.stepsTotal} done={r.stepsDone} />
+                    <StageAge stage={r.stage} status={r.status} />
+                    <span className="mt-1 flex items-center justify-between text-xs">
+                      <DueDate due={r.due} status={r.status} today={today} />
+                      <span className="flex items-center gap-1.5 text-muted-foreground">
+                        {r.assignee !== "Not assigned" && <Avatar name={r.assignee} size="xs" />}
+                        {r.assignee}
+                      </span>
+                    </span>
+                  </Link>
+                ))}
+                {items.length === 0 && <p className="px-1 py-4 text-center text-xs text-muted-foreground">None</p>}
+              </div>
+            );
+          })}
+        </div>
+      </TableScroll>
     </div>
   );
 }
